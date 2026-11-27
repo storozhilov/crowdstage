@@ -1,3 +1,4 @@
+import { connectBroadcastAudioMonitor } from './broadcast-audio';
 import { connectCameraSources } from './camera-sources';
 import { connectCardRowView, connectRoomView, type CardRowViewHandle } from './room-view';
 
@@ -345,6 +346,14 @@ connectRoomView({
   liveText: 'Broadcast is live',
   errorText: 'Broadcast error',
   playbackErrorText: 'Could not start broadcast playback',
+});
+connectBroadcastAudioMonitor({
+  monitorSwitchSelector: '#broadcast-monitor-switch',
+  muteSwitchSelector: '#broadcast-mute-switch',
+  signalLevelSelector: '#broadcast-signal-level',
+  gainSelector: '#broadcast-gain',
+  statusSelector: '#broadcast-audio-status',
+  tokenURL: controlPlaneURL('/token?room=broadcast-monitor'),
 });
 connectRoomView({
   videoSelector: '#guests-video',

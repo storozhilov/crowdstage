@@ -37,6 +37,9 @@ readonly CAMERA_PUBLISHER="$REPO_ROOT/ci/media-mixer/run_camera.sh"
 readonly CAMERA_PUBLISH_TIMEOUT_SECONDS=300
 readonly CAMERA_COUNT="${MIXER_CONSOLE_TEST_CAMERA_COUNT:-2}"
 readonly CAMERA_FIRST_VIDEO_NR="${MEDIA_MIXER_CAMERA_FIRST_VIDEO_NR:-10}"
+readonly SOUNDCARD_PUBLISHER="$REPO_ROOT/ci/media-mixer/run_soundcard.sh"
+readonly SOUNDCARD_PUBLISH_TIMEOUT_SECONDS=600
+readonly SOUNDCARD_CARD_INDEX="${MEDIA_MIXER_SOUNDCARD_CARD_INDEX:-16}"
 
 studio_patterns=(smpte snow ball bar)
 guest_patterns=(smpte snow ball)
@@ -44,13 +47,17 @@ camera_patterns=(smpte75 ball)
 studio_publisher_pids=()
 guest_publisher_pids=()
 camera_publisher_pids=()
+soundcard_publisher_pid=""
 camera_devices=()
 camera_device_args=()
+soundcard_device_args=()
+soundcard_env_args=()
 mkdir -p "$NPM_CACHE_DIR"
 
 studio_publisher_log="$(mktemp "${TMPDIR:-/tmp}/crowdstage-mixer-console-studio.XXXXXX")"
 guest_publisher_log="$(mktemp "${TMPDIR:-/tmp}/crowdstage-mixer-console-guests.XXXXXX")"
 camera_publisher_log="$(mktemp "${TMPDIR:-/tmp}/crowdstage-mixer-console-cameras.XXXXXX")"
+soundcard_publisher_log="$(mktemp "${TMPDIR:-/tmp}/crowdstage-mixer-console-soundcard.XXXXXX")"
 
 # shellcheck disable=SC2317 # invoked by the EXIT trap
 cleanup() {
@@ -76,7 +83,12 @@ cleanup() {
     done
   fi
   camera_publisher_pids=()
-  rm -f "$studio_publisher_log" "$guest_publisher_log" "$camera_publisher_log"
+  if [[ -n "$soundcard_publisher_pid" ]]; then
+    kill -INT "$soundcard_publisher_pid" 2>/dev/null || true
+    wait "$soundcard_publisher_pid" 2>/dev/null || true
+    soundcard_publisher_pid=""
+  fi
+  rm -f "$studio_publisher_log" "$guest_publisher_log" "$camera_publisher_log" "$soundcard_publisher_log"
 }
 trap cleanup EXIT
 
@@ -116,6 +128,42 @@ done
 for (( index = 0; index < CAMERA_COUNT; index++ )); do
   camera_devices+=("/dev/video$((CAMERA_FIRST_VIDEO_NR + index))")
 done
+
+printf 'Starting virtual soundcard for broadcast audio monitor tests\n'
+MEDIA_MIXER_SOUNDCARD_CARD_INDEX="$SOUNDCARD_CARD_INDEX" \
+  "$SOUNDCARD_PUBLISHER" "$SOUNDCARD_PUBLISH_TIMEOUT_SECONDS" \
+  >>"$soundcard_publisher_log" 2>&1 &
+soundcard_publisher_pid=$!
+
+soundcard_deadline=$((SECONDS + 30))
+while [[ ! -e "/dev/snd/pcmC${SOUNDCARD_CARD_INDEX}D1c" ]]; do
+  if ! kill -0 "$soundcard_publisher_pid" 2>/dev/null; then
+    printf 'Virtual playback soundcard is unavailable; audio monitor tests will continue without it.\n' >&2
+    if [[ -s "$soundcard_publisher_log" ]]; then
+      cat "$soundcard_publisher_log" >&2
+    fi
+    soundcard_publisher_pid=""
+    break
+  fi
+  if (( SECONDS >= soundcard_deadline )); then
+    printf 'Timed out waiting for the virtual playback soundcard device; audio monitor tests will continue without it.\n' >&2
+    kill -INT "$soundcard_publisher_pid" 2>/dev/null || true
+    wait "$soundcard_publisher_pid" 2>/dev/null || true
+    soundcard_publisher_pid=""
+    break
+  fi
+  sleep 0.2
+done
+
+if [[ -n "$soundcard_publisher_pid" ]]; then
+  soundcard_device_args+=(
+    --mount "type=bind,source=/dev/snd,target=/dev/snd"
+    --group-add "$(stat -c '%g' "/dev/snd/pcmC${SOUNDCARD_CARD_INDEX}D0p")"
+  )
+  soundcard_env_args+=(
+    --env "MIXER_CONSOLE_ALSA_OUTPUT_DEVICE=hw:${SOUNDCARD_CARD_INDEX},0"
+  )
+fi
 
 camera_deadline=$((SECONDS + 30))
 for device in "${camera_devices[@]}"; do
@@ -186,6 +234,7 @@ docker run \
   --mount "type=bind,source=$REPO_ROOT,target=/src" \
   --mount "type=bind,source=$NPM_CACHE_DIR,target=/cache/npm" \
   "${camera_device_args[@]}" \
+  "${soundcard_device_args[@]}" \
   --env NPM_CONFIG_CACHE=/cache/npm \
   --env MIXER_CONSOLE_URL \
   --env CONTROL_PLANE_URL \
@@ -202,6 +251,7 @@ docker run \
   --env MEDIA_MIXER_MOSAIC_ROOM \
   --env "STUDIO_PUBLISHER_IDENTITY=$STUDIO_PUBLISHER_IDENTITY" \
   --env "GUEST_PUBLISHER_IDENTITY=$GUEST_PUBLISHER_IDENTITY" \
+  "${soundcard_env_args[@]}" \
   --workdir /src/mixer-console \
   "$BUILDER_IMAGE" \
   bash -c "npm ci && npm run test:unit && npm run test:e2e" || status=$?
@@ -219,6 +269,11 @@ fi
 if [[ "$status" -ne 0 && -s "$camera_publisher_log" ]]; then
   printf 'Camera test publisher log:\n'
   cat "$camera_publisher_log"
+fi
+
+if [[ "$status" -ne 0 && -s "$soundcard_publisher_log" ]]; then
+  printf 'Virtual soundcard log:\n'
+  cat "$soundcard_publisher_log"
 fi
 
 exit "$status"

@@ -38,6 +38,17 @@ const TOKEN_ROOMS = new Map([
       canPublish: true,
       canSubscribe: false,
       defaultName: 'Mixer Console Camera',
+      identityRole: 'camera',
+    },
+  ],
+  [
+    'broadcast-monitor',
+    {
+      room: (config) => config.broadcastRoom,
+      canPublish: false,
+      canSubscribe: true,
+      defaultName: 'Mixer Console Monitor',
+      identityRole: 'monitor',
     },
   ],
 ]);
@@ -211,8 +222,9 @@ async function handleRequest(config, request, response) {
     const identityPrefix =
       sanitizeIdentityPrefix(url.searchParams.get('identity_prefix')) || config.identityPrefix;
 
-    const identity = canPublish
-      ? `${identityPrefix}-camera-${randomUUID()}`
+    const identityRole = tokenRoom?.identityRole || (canPublish ? 'camera' : '');
+    const identity = identityRole
+      ? `${identityPrefix}-${identityRole}-${randomUUID()}`
       : `${identityPrefix}-${randomUUID()}`;
     const defaultName = tokenRoom?.defaultName ?? (tokenRoom ? 'Mixer Console' : 'Bus Monitor');
     const accessToken = new AccessToken(config.apiKey, config.apiSecret, {

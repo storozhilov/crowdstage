@@ -392,6 +392,25 @@ test('studio camera tokens sanitize and limit the participant name', async (t) =
   );
 });
 
+test('token endpoint returns a monitoring token for the broadcast room', async (t) => {
+  const unusedURL = await unusedBaseURL();
+  const consoleURL = await startTestConsole(t, unusedURL, unusedURL);
+
+  const response = await fetch(`${consoleURL}/token?room=broadcast-monitor`);
+
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.room, 'broadcast');
+  assert.match(body.identity, /^control-plane-monitor-/);
+
+  const claims = decodeJwtPayload(body.token);
+  assert.equal(claims.video.room, 'broadcast');
+  assert.equal(claims.video.roomJoin, true);
+  assert.equal(claims.video.canPublish, false);
+  assert.equal(claims.video.canSubscribe, true);
+  assert.equal(claims.name, 'Mixer Console Monitor');
+});
+
 test('token endpoint rejects unknown rooms', async (t) => {
   const unusedURL = await unusedBaseURL();
   const consoleURL = await startTestConsole(t, unusedURL, unusedURL);

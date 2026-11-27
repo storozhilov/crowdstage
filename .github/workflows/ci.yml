@@ -87,6 +87,9 @@ jobs:
       - name: Test MediaMixer audio publisher script
         run: ./ci/media-mixer/test_run_audio.sh
 
+      - name: Test MediaMixer soundcard script
+        run: ./ci/media-mixer/test_run_soundcard.sh
+
       - name: Test MediaMixer camera script
         run: ./ci/media-mixer/test_run_camera.sh
 

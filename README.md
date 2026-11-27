@@ -252,7 +252,11 @@ camera publishes its video from the browser to the studio LiveKit room and
 places it in the card row; removing it stops the publication. Clicking a studio
 card switches the MediaMixer broadcast to that participant's stream without
 showing the static background during the transition, and the currently
-broadcasted card is outlined. Clicking a guest card temporarily
+broadcasted card is outlined. The Broadcast panel also has a vertical audio
+control unit with a Monitor switch, a Mute switch, a signal level meter, and a
+gain slider; the monitor plays the broadcast audio, which MediaMixer mixes from
+the studio audio sources, through the browser's host playback device. Clicking
+a guest card temporarily
 broadcasts that guest stream instead, for the duration configured through
 MediaMixer's `POST /start`, and then restores the studio broadcast without
 flicker. Clicking the composed mosaic video temporarily broadcasts the
@@ -265,7 +269,8 @@ ControlPlane backend calls the
 MediaMixer and MosaicComposer REST APIs and issues LiveKit tokens, so the browser
 never receives the LiveKit API secret. The tokens for the Guests, Broadcast, and
 Studio panels are subscribe-only; the camera publisher receives a separate token
-scoped to the studio room with publish permission.
+scoped to the studio room with publish permission. The broadcast audio monitor
+receives a subscribe-only token scoped to the broadcast room.
 
 Build, deploy, test, and remove it with:
 
@@ -283,9 +288,10 @@ independently, refreshes the monitored parameters, plays the MediaMixer output
 in the Broadcast panel while MediaMixer is running, plays the MosaicComposer
 output in the Guests panel while MosaicComposer is running, plays the studio
 test stream in the Studio panel, adds and removes a virtual browser camera,
-switches the broadcasted studio stream by clicking a studio card, and
-temporarily broadcasts a guest stream by clicking a guest card. Clicking the
-composed mosaic video temporarily broadcasts the MosaicComposer output.
+controls the broadcast audio monitor, switches the broadcasted studio stream by
+clicking a studio card, and temporarily broadcasts a guest stream by clicking a
+guest card. Clicking the composed mosaic video temporarily broadcasts the
+MosaicComposer output.
 
 See [ci/README.md](ci/README.md) for the development stand and build tooling.
 

@@ -178,7 +178,11 @@ monitoring parameters, and switch each subsystem off again. They also verify
 that the Control stripe expands and collapses, that the panels follow the
 three-by-three layout, that the Guests panel plays the MosaicComposer output,
 and that the Broadcast panel plays the MediaMixer output while the corresponding
-subsystem is running. They also verify that the Guests carousel fills its
+subsystem is running. A dedicated audio project verifies the Broadcast audio
+monitor: it subscribes to the broadcast audio track, the meter follows the
+studio mix, Mute mutes the local monitor output while the meter keeps running,
+Gain updates the monitor level, and switching Monitor off stops the host output
+without dropping the subscriptions. They also verify that the Guests carousel fills its
 two-card row, navigates through more than two streams without wrapping, and
 temporarily broadcasts the selected guest stream before restoring the studio
 broadcast. Clicking the composed mosaic video also temporarily broadcasts the
@@ -194,11 +198,15 @@ Studio panel, and remove it again. The test script starts four
 `ci/mosaic/run_guest.sh` publishers on the host so the Studio panel and Guests
 carousel have enough live sources for their card rows, navigation, and stream
 switching during the run. It starts two `ci/media-mixer/run_camera.sh` instances
-that create virtual cameras and stream test patterns through them. It pulls the
-pinned publisher image when it is not already available locally. Virtual cameras
+that create virtual cameras and stream test patterns through them, and starts
+`ci/media-mixer/run_soundcard.sh` to provide a virtual host playback soundcard
+for audio monitor testing when the ALSA loopback module is available; the audio
+project routes Chromium's output to that card in this case. It pulls the pinned
+publisher image when it is not already available locally. Virtual cameras
 require the `v4l2loopback` kernel module on the Docker host. `run_camera.sh` is
 container-aware and runs itself in a privileged container with the host
-`/lib/modules` and `/dev` mounted.
+`/lib/modules` and `/dev` mounted. The soundcard script uses the `snd-aloop`
+kernel module in the same container-aware way.
 
 ### Shell helper tests
 
@@ -211,6 +219,7 @@ scripts have small Docker-independent test harnesses:
 ./ci/mosaic/test_run_guest.sh
 ./ci/media-mixer/test_run_studio.sh
 ./ci/media-mixer/test_run_audio.sh
+./ci/media-mixer/test_run_soundcard.sh
 ./ci/media-mixer/test_run_camera.sh
 ```
 
@@ -270,6 +279,28 @@ wave, frequency, signal volume, and runtime image. Supported waves are `sine`,
 `square`, `saw`, `triangle`, `white-noise`, `pink-noise`, `sine-table`, `ticks`,
 `gaussian-noise`, `red-noise`, `blue-noise`, and `violet-noise`. Invalid waves,
 frequencies, and volumes are rejected before the stream starts.
+
+### Virtual soundcard
+
+`ci/media-mixer/run_soundcard.sh` creates an ALSA loopback playback soundcard
+with `snd-aloop`, writes a test tone into it, and removes the card when the
+stream stops. It stays active until interrupted with Ctrl+C or until the
+optional timeout expires:
+
+```bash
+./ci/media-mixer/run_soundcard.sh
+./ci/media-mixer/run_soundcard.sh --wave sine --frequency 660
+./ci/media-mixer/run_soundcard.sh --wave triangle 30
+```
+
+The card defaults to index `16` and id `CrowdStageSound`. The script prints the
+playback and loopback capture device names so tests can verify what was played.
+`MEDIA_MIXER_SOUNDCARD_WAVE`,
+`MEDIA_MIXER_SOUNDCARD_FREQUENCY`, `MEDIA_MIXER_SOUNDCARD_VOLUME`,
+`MEDIA_MIXER_SOUNDCARD_CARD_INDEX`, `MEDIA_MIXER_SOUNDCARD_ID`, and
+`MEDIA_MIXER_SOUNDCARD_STATE_DIR` override the defaults. On the host the script
+re-executes itself in a privileged container with `/lib/modules` and `/dev`
+mounted. It requires the `snd-aloop` kernel module.
 
 ### Virtual camera
 
@@ -609,7 +640,9 @@ ControlPlane serves these routes:
   `GET /token?room=guests`, `?room=guests-sources`, `?room=mosaic`, and
   `?room=studio` return tokens for the corresponding rooms.
   `GET /token?room=studio-camera&name=NAME` returns a studio-room token that can
-  publish video from a browser camera. `identity_prefix` optionally overrides
+  publish video from a browser camera. `GET /token?room=broadcast-monitor`
+  returns a subscribe-only broadcast-room token for the audio monitor.
+  `identity_prefix` optionally overrides
   the participant identity prefix, which BusMonitor uses to keep its instances
   distinct. The `room` value may be one of the short aliases above or an exact
   room name from the configured ControlPlane rooms.
@@ -723,7 +756,12 @@ three streams are available. It also lists the browser camera devices on the
 operator workstation; adding a camera publishes its video from the browser to
 the studio LiveKit room, and removing it stops the publication and removes the
 card. Clicking a studio card switches MediaMixer to that participant's video
-stream, and the currently broadcasted card is outlined. The guests carousel
+stream, and the currently broadcasted card is outlined. The Broadcast panel has
+a vertical audio control unit to the right of the video: a Monitor switch
+(enabled by default) plays the broadcast room audio through the browser's host
+playback device, a Mute switch mutes the monitor output while the signal meter
+keeps following the incoming broadcast audio, a vertical signal meter shows its
+level, and a vertical gain slider adjusts the monitor output level. The guests carousel
 shows the media published to the guests source room and provides the same
 navigation with two cards; clicking a guest card temporarily broadcasts that
 guest for the duration configured in MediaMixer. Clicking the composed mosaic
@@ -731,7 +769,8 @@ video temporarily broadcasts the MosaicComposer output in the same way. The
 browser calls ControlPlane
 for subsystem status, actions, and tokens; ControlPlane calls the MediaMixer and
 MosaicComposer REST APIs inside the Compose network. Camera publication uses a
-separate publishing token scoped to the studio room.
+separate publishing token scoped to the studio room. The broadcast audio
+monitor uses a subscribe-only token scoped to the broadcast room.
 
 The page polls `CONTROL_PLANE_URL/api/subsystems` every two seconds, so the
 parameters follow changes made from MixerConsole or through the component
@@ -824,6 +863,7 @@ Run `./ci/dev.sh help` to see the built-in help.
 | `./ci/media-mixer/uninstall.sh` | Remove MediaMixer from the stand. |
 | `./ci/media-mixer/run_studio.sh [-n\|--name NAME] [TIMEOUT]` | Publish test video and audio into the MediaMixer source room until interrupted or the timeout expires. |
 | `./ci/media-mixer/run_audio.sh [-n\|--name NAME] [TIMEOUT]` | Publish a looped test audio stream into the MediaMixer source room until interrupted or the timeout expires. |
+| `./ci/media-mixer/run_soundcard.sh [-w\|--wave WAVE] [--frequency HZ] [TIMEOUT]` | Create a virtual soundcard, stream a test tone, and remove the soundcard on exit. |
 | `./ci/media-mixer/run_camera.sh [-p\|--pattern PATTERN] [TIMEOUT]` | Create a virtual camera, stream a test pattern, and remove the camera on exit. |
 | `./ci/control-plane/ensure_image.sh` | Build the ControlPlane image if needed. |
 | `./ci/control-plane/deploy.sh` | Deploy ControlPlane to the stand. |
@@ -968,6 +1008,12 @@ docker compose \
 | `MEDIA_MIXER_AUDIO_WAVE` | random | Default `audiotestsrc` wave for `run_audio.sh`. |
 | `MEDIA_MIXER_AUDIO_FREQUENCY` | random | Default `audiotestsrc` frequency in Hz for `run_audio.sh`. |
 | `MEDIA_MIXER_AUDIO_VOLUME` | `0.25` | Test signal volume used by `run_audio.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_WAVE` | random | Default `audiotestsrc` wave for `run_soundcard.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_FREQUENCY` | `440` | Default `audiotestsrc` frequency in Hz for `run_soundcard.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_VOLUME` | `0.25` | Test signal volume used by `run_soundcard.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_CARD_INDEX` | `16` | ALSA card index used by `run_soundcard.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_ID` | `CrowdStageSound` | ALSA card id used by `run_soundcard.sh`. |
+| `MEDIA_MIXER_SOUNDCARD_STATE_DIR` | `.cache/soundcard-runs` | Coordination directory for `run_soundcard.sh`. |
 | `MEDIA_MIXER_CAMERA_PATTERN` | random | Default `videotestsrc` pattern for `run_camera.sh`. |
 | `MEDIA_MIXER_CAMERA_STATE_DIR` | `.cache/camera-runs` | Shared coordination directory for parallel camera runs. |
 | `CONTROL_PLANE_PORT` | `7982` | Host port for the ControlPlane REST backend. |
