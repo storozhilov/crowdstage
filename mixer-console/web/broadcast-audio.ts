@@ -250,42 +250,45 @@ export function connectBroadcastAudioMonitor(
         throw new Error('token response is incomplete');
       }
 
-      room = new Room({ adaptiveStream: false, dynacast: false });
-      room.on(RoomEvent.TrackPublished, (publication) => {
+      const activeRoom = new Room({ adaptiveStream: false, dynacast: false });
+      room = activeRoom;
+      activeRoom.on(RoomEvent.TrackPublished, (publication) => {
         if (publication.kind === Track.Kind.Audio) {
           void publication.setSubscribed(true);
         }
       });
-      room.on(RoomEvent.TrackSubscribed, (track, publication) => {
+      activeRoom.on(RoomEvent.TrackSubscribed, (track, publication) => {
         if (track.kind === Track.Kind.Audio) {
           attachRemoteAudio(track as RemoteAudioTrack, publication);
         }
       });
-      room.on(RoomEvent.TrackUnsubscribed, (_track, publication) => {
+      activeRoom.on(RoomEvent.TrackUnsubscribed, (_track, publication) => {
         detachRemoteAudio(publication);
       });
-      room.on(RoomEvent.TrackUnpublished, (publication) => {
+      activeRoom.on(RoomEvent.TrackUnpublished, (publication) => {
         detachRemoteAudio(publication);
       });
-      room.on(RoomEvent.Disconnected, () => {
+      activeRoom.on(RoomEvent.Disconnected, () => {
         const showDisconnected = !connectionFailed;
         void closeAudio();
-        room = null;
+        if (room === activeRoom) {
+          room = null;
+        }
         if (showDisconnected) {
           setStatus('disconnected', 'Broadcast audio disconnected');
         }
       });
 
-      await room.connect(credentials.url, credentials.token, { autoSubscribe: false });
-      status.dataset.identity = room.localParticipant.identity;
-      subscribeToExistingAudio(room);
+      await activeRoom.connect(credentials.url, credentials.token, { autoSubscribe: false });
+      status.dataset.identity = activeRoom.localParticipant.identity;
+      subscribeToExistingAudio(activeRoom);
       renderOutput();
-      await room.startAudio().catch(() => undefined);
+      await activeRoom.startAudio().catch(() => undefined);
 
       if (sources.size > 0) {
-        setStatus('live', `Broadcast audio is playing from ${room.name}`);
+        setStatus('live', `Broadcast audio is playing from ${activeRoom.name}`);
       } else {
-        setStatus('waiting', `Waiting for broadcast audio in ${room.name}`);
+        setStatus('waiting', `Waiting for broadcast audio in ${activeRoom.name}`);
       }
     } catch (error) {
       connectionFailed = true;
