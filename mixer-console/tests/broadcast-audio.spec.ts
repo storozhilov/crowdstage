@@ -65,7 +65,7 @@ async function expectPlayback(
     .toBe(true);
 }
 
-test('broadcast audio monitor controls broadcast audio playback', async ({ page }) => {
+test('broadcast audio playback control unit mutes and adjusts broadcast audio', async ({ page }) => {
   const consoleURL = requireEnv('CONTROL_PLANE_URL');
 
   await postAction(consoleURL, 'media-mixer', 'stop');
@@ -81,7 +81,8 @@ test('broadcast audio monitor controls broadcast audio playback', async ({ page 
     await page.goto('/');
 
     await expect(page.getByRole('complementary', { name: 'Broadcast audio' })).toBeVisible();
-    await expect(monitorSwitch).toHaveAttribute('data-state', 'on', { timeout: 30_000 });
+    await expect(monitorSwitch).toHaveAttribute('data-state', 'off');
+    await expect(monitorSwitch).toBeDisabled();
     await expect(muteSwitch).toHaveAttribute('data-state', 'off');
     await expect(gainSlider).toHaveValue('1');
 
@@ -121,19 +122,8 @@ test('broadcast audio monitor controls broadcast audio playback', async ({ page 
     await expect(muteSwitch).toHaveAttribute('data-state', 'off');
     await expect(audioStatus).toHaveAttribute('data-output-muted', 'false');
     await expectPlayback(page, { muted: false, volume: 0.5 });
-
-    await monitorSwitch.click();
     await expect(monitorSwitch).toHaveAttribute('data-state', 'off');
-    await expect(audioStatus).toHaveAttribute('data-monitoring', 'false');
-    await expectPlayback(page, { muted: true, volume: 0.5 });
-    await expect
-      .poll(async () => Number(await signalLevel.getAttribute('data-level')))
-      .toBeGreaterThan(0);
-
-    await monitorSwitch.click();
-    await expect(monitorSwitch).toHaveAttribute('data-state', 'on', { timeout: 30_000 });
-    await expect(audioStatus).toHaveAttribute('data-monitoring', 'true');
-    await expectPlayback(page, { muted: false, volume: 0.5 });
+    await expect(monitorSwitch).toBeDisabled();
   } finally {
     await postAction(consoleURL, 'media-mixer', 'stop').catch(() => undefined);
   }

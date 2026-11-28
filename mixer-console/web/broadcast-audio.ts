@@ -14,7 +14,6 @@ interface TokenResponse {
 }
 
 export interface BroadcastAudioMonitorOptions {
-  monitorSwitchSelector: string;
   muteSwitchSelector: string;
   signalLevelSelector: string;
   gainSelector: string;
@@ -58,26 +57,20 @@ interface AudioSource {
 export function connectBroadcastAudioMonitor(
   options: BroadcastAudioMonitorOptions,
 ): void {
-  const monitorSwitch = getElement<HTMLButtonElement>(options.monitorSwitchSelector);
   const muteSwitch = getElement<HTMLButtonElement>(options.muteSwitchSelector);
   const signalLevel = getElement<HTMLElement>(options.signalLevelSelector);
   const gainSlider = getElement<HTMLInputElement>(options.gainSelector);
   const status = getElement<HTMLParagraphElement>(options.statusSelector);
 
   let room: Room | null = null;
-  let monitorEnabled = true;
   let muted = false;
   let gain = DEFAULT_GAIN;
   let meterTimer = 0;
   let meterBusy = false;
-  let connecting = false;
   let connectionFailed = false;
-  let monitorFailed = false;
-  let monitorQueue: Promise<void> = Promise.resolve();
   const sources = new Map<string, AudioSource>();
 
   gainSlider.value = String(gain);
-  renderMonitor();
   renderMute();
   renderGain();
   renderOutput();
@@ -85,11 +78,6 @@ export function connectBroadcastAudioMonitor(
   function setStatus(state: string, text: string): void {
     status.dataset.state = state;
     status.textContent = text;
-  }
-
-  function renderMonitor(): void {
-    monitorSwitch.dataset.state = monitorEnabled ? 'on' : 'off';
-    monitorSwitch.setAttribute('aria-checked', String(monitorEnabled));
   }
 
   function renderMute(): void {
@@ -104,13 +92,12 @@ export function connectBroadcastAudioMonitor(
   }
 
   function renderOutput(): void {
-    status.dataset.monitoring = String(monitorEnabled);
     status.dataset.outputMuted = String(muted);
     status.dataset.tracks = String(sources.size);
     for (const source of sources.values()) {
-      source.element.muted = !monitorEnabled || muted;
+      source.element.muted = muted;
       source.track.setVolume(gain);
-      if (monitorEnabled && !muted) {
+      if (!muted) {
         void source.element.play().catch(() => undefined);
       }
     }
@@ -188,7 +175,7 @@ export function connectBroadcastAudioMonitor(
     element.hidden = true;
     document.body.append(element);
     track.attach(element);
-    element.muted = !monitorEnabled || muted;
+    element.muted = muted;
     track.setVolume(gain);
     void element.play().catch(() => undefined);
 
@@ -202,8 +189,8 @@ export function connectBroadcastAudioMonitor(
     startMeter();
     renderOutput();
 
-    if (monitorEnabled && !monitorFailed) {
-      setStatus('monitoring', `Monitoring broadcast audio in ${room?.name ?? 'the broadcast room'}`);
+    if (!connectionFailed) {
+      setStatus('live', `Broadcast audio is playing from ${room?.name ?? 'the broadcast room'}`);
     }
   }
 
@@ -250,10 +237,8 @@ export function connectBroadcastAudioMonitor(
   }
 
   async function connect(): Promise<void> {
-    connecting = true;
     connectionFailed = false;
-    monitorFailed = false;
-    setStatus('connecting', 'Connecting broadcast audio monitor...');
+    setStatus('connecting', 'Connecting broadcast audio...');
 
     try {
       const response = await fetch(options.tokenURL);
@@ -284,15 +269,11 @@ export function connectBroadcastAudioMonitor(
       });
       room.on(RoomEvent.Disconnected, () => {
         const showDisconnected = !connectionFailed;
-        monitorEnabled = false;
-        renderMonitor();
-        enqueueMonitor(async () => {
-          await closeAudio();
-          room = null;
-          if (showDisconnected) {
-            setStatus('disconnected', 'Broadcast audio monitor disconnected');
-          }
-        });
+        void closeAudio();
+        room = null;
+        if (showDisconnected) {
+          setStatus('disconnected', 'Broadcast audio disconnected');
+        }
       });
 
       await room.connect(credentials.url, credentials.token, { autoSubscribe: false });
@@ -301,55 +282,21 @@ export function connectBroadcastAudioMonitor(
       renderOutput();
       await room.startAudio().catch(() => undefined);
 
-      if (monitorEnabled) {
-        setStatus('monitoring', `Monitoring broadcast audio in ${room.name}`);
+      if (sources.size > 0) {
+        setStatus('live', `Broadcast audio is playing from ${room.name}`);
       } else {
-        setStatus('idle', `Broadcast audio monitor is off for ${room.name}`);
+        setStatus('waiting', `Waiting for broadcast audio in ${room.name}`);
       }
     } catch (error) {
-      monitorEnabled = false;
       connectionFailed = true;
-      monitorFailed = true;
-      renderMonitor();
       if (room) {
         room.disconnect();
         room = null;
       }
       await closeAudio();
-      setStatus('error', `Broadcast audio monitor failed: ${errorMessage(error)}`);
-    } finally {
-      connecting = false;
+      setStatus('error', `Broadcast audio failed: ${errorMessage(error)}`);
     }
   }
-
-  function enqueueMonitor(operation: () => Promise<void>): void {
-    monitorQueue = monitorQueue
-      .then(operation, operation)
-      .catch((error: unknown) => {
-        setStatus('error', `Broadcast audio monitor failed: ${errorMessage(error)}`);
-      });
-  }
-
-  monitorSwitch.addEventListener('click', () => {
-    monitorEnabled = !monitorEnabled;
-    renderMonitor();
-    renderOutput();
-    if (monitorEnabled) {
-      enqueueMonitor(async () => {
-        if (room) {
-          setStatus('monitoring', `Monitoring broadcast audio in ${room.name}`);
-        } else if (!connecting) {
-          await connect();
-        }
-      });
-    } else {
-      enqueueMonitor(async () => {
-        if (room) {
-          setStatus('idle', `Broadcast audio monitor is off for ${room.name}`);
-        }
-      });
-    }
-  });
 
   muteSwitch.addEventListener('click', () => {
     muted = !muted;
@@ -363,5 +310,5 @@ export function connectBroadcastAudioMonitor(
     renderOutput();
   });
 
-  enqueueMonitor(connect);
+  void connect();
 }

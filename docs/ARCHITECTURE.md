@@ -68,10 +68,10 @@ showing the streams published by studio equipment or the testing script in a
 three-card row with carousel navigation when more than three streams are
 available. Clicking a studio card asks MediaMixer to broadcast that
 participant's video, and the currently broadcasted card is outlined. The
-Broadcast panel also provides a vertical audio monitor with a Monitor switch, a
-Mute switch, a signal level meter, and a gain slider; the monitor plays the
-broadcast audio, mixed by MediaMixer from the studio audio sources, through the
-host playback device. A guests
+Broadcast panel also provides a vertical audio unit with a disabled Monitor stub,
+a Mute switch, a signal level meter, and a gain slider. Broadcast audio, mixed
+by MediaMixer from the studio audio sources, plays automatically through the
+host playback device; Mute and Gain control that local playback. A guests
 carousel below the composed guests stream shows individual guest sources;
 clicking a guest asks MediaMixer to broadcast that guest temporarily for the
 configured duration before restoring the studio source. Clicking the composed

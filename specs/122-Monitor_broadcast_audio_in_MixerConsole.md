@@ -1,5 +1,8 @@
 In `MixerConsole` implement a broadcast audio monitoring feature.
 
+An audio which is published to **Broadcast** LiveKit room should be played
+to the audio playback device a web-browser has access to.
+
 Broadcast audio stream should be mixed from the audio-sources published by
 LiveKit participants to the **Studio** LiveKit room. The audio mix should
 be done in accordance to the source audio streams properties:
@@ -11,11 +14,9 @@ be done in accordance to the source audio streams properties:
 On the right of the main broadcast video player on the **Broadcast** panel
 place a vertical audio control unit which as for now should include:
 
-- _Monitor_  switch/indicator, when enabled (default) the audio output in
-  **Broadcast** room is to be sent to the host audio device a web-brouser has
-  access to and vice versa;
+- _Monitor_ switch/indicator - just a stub for the moment, currently always **off**;
 - _Mute/Unmute_ switch/indicator, when **on** the audio is muted in broadcast
-  stream (but still unmuted in monitor channel), **off** by default;
+  stream, **off** by default;
 - Vertical signal level indicator similar to what audio-mixers have;
 - Vertical gain level slider-like control similar to what audio-mixers have.
 

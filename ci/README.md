@@ -178,11 +178,11 @@ monitoring parameters, and switch each subsystem off again. They also verify
 that the Control stripe expands and collapses, that the panels follow the
 three-by-three layout, that the Guests panel plays the MosaicComposer output,
 and that the Broadcast panel plays the MediaMixer output while the corresponding
-subsystem is running. A dedicated audio project verifies the Broadcast audio
-monitor: it subscribes to the broadcast audio track, the meter follows the
-studio mix, Mute mutes the local monitor output while the meter keeps running,
-Gain updates the monitor level, and switching Monitor off stops the host output
-without dropping the subscriptions. They also verify that the Guests carousel fills its
+subsystem is running. A dedicated audio project verifies Broadcast audio: it
+subscribes to the broadcast audio track and plays it automatically, the meter
+follows the studio mix, Mute mutes the local playback while the meter keeps
+running, Gain updates the playback level, and the Monitor switch remains a
+disabled stub that is always off. They also verify that the Guests carousel fills its
 two-card row, navigates through more than two streams without wrapping, and
 temporarily broadcasts the selected guest stream before restoring the studio
 broadcast. Clicking the composed mosaic video also temporarily broadcasts the
@@ -758,11 +758,11 @@ operator workstation; adding a camera publishes its video from the browser to
 the studio LiveKit room, and removing it stops the publication and removes the
 card. Clicking a studio card switches MediaMixer to that participant's video
 stream, and the currently broadcasted card is outlined. The Broadcast panel has
-a vertical audio control unit to the right of the video: a Monitor switch
-(enabled by default) plays the broadcast room audio through the browser's host
-playback device, a Mute switch mutes the monitor output while the signal meter
-keeps following the incoming broadcast audio, a vertical signal meter shows its
-level, and a vertical gain slider adjusts the monitor output level. The guests carousel
+a vertical audio control unit to the right of the video. Broadcast audio is
+played automatically through the browser's host playback device. The Monitor
+switch is a disabled stub that is always off for now; Mute mutes the local
+playback while the signal meter keeps following the incoming broadcast audio,
+and the vertical gain slider adjusts the playback level. The guests carousel
 shows the media published to the guests source room and provides the same
 navigation with two cards; clicking a guest card temporarily broadcasts that
 guest for the duration configured in MediaMixer. Clicking the composed mosaic

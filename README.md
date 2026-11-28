@@ -254,8 +254,10 @@ card switches the MediaMixer broadcast to that participant's stream without
 showing the static background during the transition, and the currently
 broadcasted card is outlined. The Broadcast panel also has a vertical audio
 control unit with a Monitor switch, a Mute switch, a signal level meter, and a
-gain slider; the monitor plays the broadcast audio, which MediaMixer mixes from
-the studio audio sources, through the browser's host playback device. Clicking
+gain slider. Broadcast audio, which MediaMixer mixes from the studio audio
+sources, plays automatically through the browser's host playback device; the
+Monitor switch is currently a disabled stub. Mute mutes the local playback,
+Gain adjusts its level, and the meter follows the broadcast audio. Clicking
 a guest card temporarily
 broadcasts that guest stream instead, for the duration configured through
 MediaMixer's `POST /start`, and then restores the studio broadcast without

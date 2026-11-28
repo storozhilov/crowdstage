@@ -348,7 +348,6 @@ connectRoomView({
   playbackErrorText: 'Could not start broadcast playback',
 });
 connectBroadcastAudioMonitor({
-  monitorSwitchSelector: '#broadcast-monitor-switch',
   muteSwitchSelector: '#broadcast-mute-switch',
   signalLevelSelector: '#broadcast-signal-level',
   gainSelector: '#broadcast-gain',
