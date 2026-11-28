@@ -70,8 +70,10 @@ export function connectBroadcastAudioMonitor(
   let gain = DEFAULT_GAIN;
   let meterTimer = 0;
   let meterBusy = false;
+  let connecting = false;
+  let connectionFailed = false;
+  let monitorFailed = false;
   let monitorQueue: Promise<void> = Promise.resolve();
-  let suppressDisconnectStatus = false;
   const sources = new Map<string, AudioSource>();
 
   gainSlider.value = String(gain);
@@ -200,7 +202,7 @@ export function connectBroadcastAudioMonitor(
     startMeter();
     renderOutput();
 
-    if (monitorEnabled && !status.textContent?.startsWith('Broadcast audio monitor failed')) {
+    if (monitorEnabled && !monitorFailed) {
       setStatus('monitoring', `Monitoring broadcast audio in ${room?.name ?? 'the broadcast room'}`);
     }
   }
@@ -248,6 +250,9 @@ export function connectBroadcastAudioMonitor(
   }
 
   async function connect(): Promise<void> {
+    connecting = true;
+    connectionFailed = false;
+    monitorFailed = false;
     setStatus('connecting', 'Connecting broadcast audio monitor...');
 
     try {
@@ -278,8 +283,7 @@ export function connectBroadcastAudioMonitor(
         detachRemoteAudio(publication);
       });
       room.on(RoomEvent.Disconnected, () => {
-        const showDisconnected = !suppressDisconnectStatus;
-        suppressDisconnectStatus = false;
+        const showDisconnected = !connectionFailed;
         monitorEnabled = false;
         renderMonitor();
         enqueueMonitor(async () => {
@@ -304,15 +308,17 @@ export function connectBroadcastAudioMonitor(
       }
     } catch (error) {
       monitorEnabled = false;
-      suppressDisconnectStatus = true;
+      connectionFailed = true;
+      monitorFailed = true;
       renderMonitor();
       if (room) {
         room.disconnect();
         room = null;
       }
       await closeAudio();
-      suppressDisconnectStatus = false;
       setStatus('error', `Broadcast audio monitor failed: ${errorMessage(error)}`);
+    } finally {
+      connecting = false;
     }
   }
 
@@ -332,7 +338,7 @@ export function connectBroadcastAudioMonitor(
       enqueueMonitor(async () => {
         if (room) {
           setStatus('monitoring', `Monitoring broadcast audio in ${room.name}`);
-        } else {
+        } else if (!connecting) {
           await connect();
         }
       });

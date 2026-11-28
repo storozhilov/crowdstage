@@ -194,10 +194,11 @@ streams without wrapping, compacts the remaining cards when streams disappear,
 and switches the broadcasted stream by clicking a studio card. They also add a
 browser camera source to the studio room, verify that its video plays in the
 Studio panel, and remove it again. The test script starts four
-`ci/media-mixer/run_studio.sh` publishers and three
-`ci/mosaic/run_guest.sh` publishers on the host so the Studio panel and Guests
-carousel have enough live sources for their card rows, navigation, and stream
-switching during the run. It starts two `ci/media-mixer/run_camera.sh` instances
+`ci/media-mixer/run_studio.sh` publishers, one `ci/media-mixer/run_audio.sh`
+studio audio source, and three `ci/mosaic/run_guest.sh` publishers on the host
+so the Studio panel and Guests carousel have enough live sources for their card
+rows, navigation, and stream switching during the run. It starts two
+`ci/media-mixer/run_camera.sh` instances
 that create virtual cameras and stream test patterns through them, and starts
 `ci/media-mixer/run_soundcard.sh` to provide a virtual host playback soundcard
 for audio monitor testing when the ALSA loopback module is available; the audio
