@@ -65,21 +65,22 @@ jobs:
       - name: Run broadcast BusMonitor tests
         run: ./ci/bus-monitor/broadcast/test.sh
 
-      - name: Install virtual camera and soundcard kernel modules
+      - name: Install virtual camera kernel module and soundcard support
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             "linux-headers-$(uname -r)" \
             v4l2loopback-dkms
-          if ! modinfo snd-aloop >/dev/null 2>&1; then
-            sudo apt-get install -y --no-install-recommends \
-              "linux-modules-$(uname -r)" || true
-          fi
-          if ! modinfo snd-aloop >/dev/null 2>&1; then
+          if ! modinfo snd-aloop >/dev/null 2>&1 \
+            && apt-cache show "linux-modules-extra-$(uname -r)" >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends \
               "linux-modules-extra-$(uname -r)"
           fi
-          modinfo snd-aloop >/dev/null
+          if modinfo snd-aloop >/dev/null 2>&1; then
+            echo "snd-aloop kernel module is available."
+          else
+            echo "::warning::snd-aloop kernel module is unavailable; soundcard-backed tests will use the fallback path."
+          fi
 
       - name: Run MixerConsole tests
         run: ./ci/mixer-console/test.sh
