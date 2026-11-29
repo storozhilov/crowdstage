@@ -56,6 +56,14 @@ err() {
   printf 'Error: %s\n' "$*" >&2
 }
 
+warn() {
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::warning::%s\n' "$*"
+  else
+    printf 'Warning: %s\n' "$*" >&2
+  fi
+}
+
 on_error() {
   local exit_code=$?
   local source="${BASH_SOURCE[1]:-${BASH_SOURCE[0]}}"

@@ -37,5 +37,5 @@ fi
 if modinfo snd-aloop >/dev/null 2>&1; then
   info "snd-aloop kernel module is available."
 else
-  printf '::warning::snd-aloop kernel module is unavailable; soundcard-backed tests will use the fallback path.\n'
+  warn "snd-aloop kernel module is unavailable; soundcard-backed tests will use the fallback path."
 fi
