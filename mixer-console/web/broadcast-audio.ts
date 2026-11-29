@@ -29,7 +29,7 @@ export interface BroadcastAudioMonitorHandle {
 
 const DEFAULT_GAIN = 1;
 const MIN_GAIN = 0;
-const MAX_GAIN = 1;
+const MAX_GAIN = 10;
 const METER_SCALE = 4;
 const METER_INTERVAL_MS = 500;
 
@@ -111,6 +111,9 @@ export function connectBroadcastAudioMonitor(
       source.track.setVolume(1);
       void source.element.play().catch(() => undefined);
     }
+    if (muted) {
+      setMeter(0);
+    }
   }
 
   function setMeter(level: number): void {
@@ -122,6 +125,13 @@ export function connectBroadcastAudioMonitor(
 
   async function updateMeter(): Promise<void> {
     if (meterBusy) {
+      return;
+    }
+    if (muted) {
+      for (const source of sources.values()) {
+        source.initialized = false;
+      }
+      setMeter(0);
       return;
     }
     meterBusy = true;

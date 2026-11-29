@@ -190,15 +190,40 @@ func broadcastAudioGainHandler(mixer *mediaMixer) http.HandlerFunc {
 }
 
 func (m *mediaMixer) setBroadcastAudioMuted(muted bool) error {
-	m.mu.Lock()
-	m.broadcastAudioMuted = muted
-	m.mu.Unlock()
-	return m.reconcile()
+	return m.updateBroadcastAudio(&muted, nil)
 }
 
 func (m *mediaMixer) setBroadcastAudioGain(gain float64) error {
+	return m.updateBroadcastAudio(nil, &gain)
+}
+
+func (m *mediaMixer) updateBroadcastAudio(muted *bool, gain *float64) error {
+	m.opsMu.Lock()
+	defer m.opsMu.Unlock()
+
 	m.mu.Lock()
-	m.broadcastAudioGain = gain
+	nextMuted := m.broadcastAudioMuted
+	nextGain := m.broadcastAudioGain
+	pipeline := m.pipeline
+	running := m.running
 	m.mu.Unlock()
-	return m.reconcile()
+
+	if muted != nil {
+		nextMuted = *muted
+	}
+	if gain != nil {
+		nextGain = *gain
+	}
+
+	if running && pipeline != nil {
+		if err := pipeline.setBroadcastAudio(nextMuted, nextGain); err != nil {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	m.broadcastAudioMuted = nextMuted
+	m.broadcastAudioGain = nextGain
+	m.mu.Unlock()
+	return nil
 }

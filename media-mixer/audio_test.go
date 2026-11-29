@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -414,6 +415,26 @@ func TestBroadcastAudioHandlersUpdateTheRunningPipeline(t *testing.T) {
 			mixer.broadcastAudioGain,
 			pipeline.broadcastGain,
 		)
+	}
+}
+
+func TestBroadcastAudioControlFailureDoesNotCommitDesiredState(t *testing.T) {
+	pipeline := &fakeMixerPipeline{broadcastAudioErr: errors.New("volume apply failed")}
+	mixer := &mediaMixer{
+		pipeline:           pipeline,
+		running:            true,
+		broadcastAudioGain: 1,
+	}
+
+	err := mixer.setBroadcastAudioMuted(true)
+	if err == nil {
+		t.Fatal("set broadcast audio mute succeeded despite a pipeline error")
+	}
+	if mixer.broadcastAudioMuted {
+		t.Fatal("broadcast audio mute state was committed after a pipeline error")
+	}
+	if mixer.broadcastAudioGain != 1 {
+		t.Fatalf("broadcast audio gain = %v, want 1", mixer.broadcastAudioGain)
 	}
 }
 
