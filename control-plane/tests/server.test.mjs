@@ -99,6 +99,8 @@ function mixerHealth({
   guestBroadcastSeconds = 10,
   broadcastedParticipantIdentity = '',
   publishingParticipantIdentities = [],
+  broadcastAudioMuted = false,
+  broadcastAudioGain = 1,
 } = {}) {
   return {
     status,
@@ -119,6 +121,8 @@ function mixerHealth({
         guest_broadcast_seconds: guestBroadcastSeconds,
         broadcasted_participant_identity: broadcastedParticipantIdentity,
         publishing_participant_identities: publishingParticipantIdentities,
+        broadcast_audio_muted: broadcastAudioMuted,
+        broadcast_audio_gain: broadcastAudioGain,
       },
     },
   };
@@ -132,7 +136,11 @@ async function readRequestBody(request) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function createFakeSubsystem(t, health, { onStart, onStop, onSwitch } = {}) {
+async function createFakeSubsystem(
+  t,
+  health,
+  { onStart, onStop, onSwitch, onBroadcastAudio } = {},
+) {
   const calls = [];
   const baseURL = await startHTTPServer(t, async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://subsystem.local');
@@ -156,6 +164,19 @@ async function createFakeSubsystem(t, health, { onStart, onStop, onSwitch } = {}
     if (request.method === 'POST' && url.pathname === '/stop') {
       onStop?.();
       sendJSON(response, 200, { status: 'stopped' });
+      return;
+    }
+    if (
+      request.method === 'POST' &&
+      (url.pathname === '/broadcast/audio/mute' || url.pathname === '/broadcast/audio/gain')
+    ) {
+      const rawBody = await readRequestBody(request);
+      calls.push(`BODY ${url.pathname} ${rawBody}`);
+      const result = onBroadcastAudio?.(url.pathname, rawBody) ?? {
+        statusCode: 200,
+        body: { status: 'updated' },
+      };
+      sendJSON(response, result.statusCode, result.body);
       return;
     }
     if (request.method === 'POST' && url.pathname === '/switch') {
@@ -762,6 +783,112 @@ test('subsystem status reports the broadcasted and publishing studio identities'
     publishedParticipantIdentities: ['studio-a-video', 'studio-b-video'],
   });
   assert.equal(findSubsystem(body, 'mosaic-composer').studio, undefined);
+});
+
+test('subsystem status reports broadcast audio controls', async (t) => {
+  const mosaic = await createFakeSubsystem(t, () => ({ body: mosaicHealth() }));
+  const mixer = await createFakeSubsystem(t, () => ({
+    body: mixerHealth({ broadcastAudioMuted: true, broadcastAudioGain: 0.4 }),
+  }));
+  const consoleURL = await startTestConsole(t, mosaic.baseURL, mixer.baseURL);
+
+  const body = await (await fetch(`${consoleURL}/api/subsystems`)).json();
+
+  assert.deepEqual(findSubsystem(body, 'media-mixer').broadcastAudio, {
+    muted: true,
+    gain: 0.4,
+  });
+  assert.equal(findSubsystem(body, 'mosaic-composer').broadcastAudio, undefined);
+});
+
+test('broadcast audio controls are forwarded to MediaMixer', async (t) => {
+  const requests = [];
+  const mosaic = await createFakeSubsystem(t, () => ({ body: mosaicHealth() }));
+  const mixer = await createFakeSubsystem(
+    t,
+    () => ({ body: mixerHealth() }),
+    {
+      onBroadcastAudio: (path, rawBody) => {
+        requests.push({ path, body: JSON.parse(rawBody) });
+        return { statusCode: 200, body: { status: 'updated' } };
+      },
+    },
+  );
+  const consoleURL = await startTestConsole(t, mosaic.baseURL, mixer.baseURL);
+
+  const muteResponse = await fetch(
+    `${consoleURL}/api/subsystems/media-mixer/broadcast-audio-mute`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ muted: true }),
+    },
+  );
+  assert.equal(muteResponse.status, 200);
+  assert.equal((await muteResponse.json()).status, 'updated');
+
+  const gainResponse = await fetch(
+    `${consoleURL}/api/subsystems/media-mixer/broadcast-audio-gain`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gain: 0.25 }),
+    },
+  );
+  assert.equal(gainResponse.status, 200);
+  assert.equal((await gainResponse.json()).status, 'updated');
+
+  assert.deepEqual(requests, [
+    { path: '/broadcast/audio/mute', body: { muted: true } },
+    { path: '/broadcast/audio/gain', body: { gain: 0.25 } },
+  ]);
+});
+
+test('broadcast audio controls reject invalid request bodies', async (t) => {
+  const requests = [];
+  const mosaic = await createFakeSubsystem(t, () => ({ body: mosaicHealth() }));
+  const mixer = await createFakeSubsystem(
+    t,
+    () => ({ body: mixerHealth() }),
+    {
+      onBroadcastAudio: (path, rawBody) => {
+        requests.push({ path, body: rawBody });
+        return { statusCode: 200, body: { status: 'updated' } };
+      },
+    },
+  );
+  const consoleURL = await startTestConsole(t, mosaic.baseURL, mixer.baseURL);
+
+  const muteResponse = await fetch(
+    `${consoleURL}/api/subsystems/media-mixer/broadcast-audio-mute`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ muted: 'yes' }),
+    },
+  );
+  assert.equal(muteResponse.status, 400);
+
+  const gainResponse = await fetch(
+    `${consoleURL}/api/subsystems/media-mixer/broadcast-audio-gain`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gain: 'loud' }),
+    },
+  );
+  assert.equal(gainResponse.status, 400);
+
+  const rangeResponse = await fetch(
+    `${consoleURL}/api/subsystems/media-mixer/broadcast-audio-gain`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gain: 11 }),
+    },
+  );
+  assert.equal(rangeResponse.status, 400);
+  assert.deepEqual(requests, []);
 });
 
 test('studio stream switch forwards the selected participant identity', async (t) => {

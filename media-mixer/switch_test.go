@@ -659,16 +659,20 @@ func waitForBroadcastedParticipant(t *testing.T, mixer *mediaMixer, want string,
 }
 
 type fakeMixerPipeline struct {
-	source     *studioVideo
-	sourceName string
-	audio      []audioSource
-	setCalls   int
-	clearCalls int
-	stopCalls  int
-	audioCalls int
-	setErr     error
-	audioErr   error
-	failureErr error
+	source              *studioVideo
+	sourceName          string
+	audio               []audioSource
+	broadcastMuted      bool
+	broadcastGain       float64
+	setCalls            int
+	clearCalls          int
+	stopCalls           int
+	audioCalls          int
+	broadcastAudioCalls int
+	setErr              error
+	audioErr            error
+	broadcastAudioErr   error
+	failureErr          error
 }
 
 func (p *fakeMixerPipeline) setSource(source *studioVideo, sourceName string) error {
@@ -691,6 +695,13 @@ func (p *fakeMixerPipeline) syncAudioSources(sources []audioSource) error {
 	p.audioCalls++
 	p.audio = append([]audioSource(nil), sources...)
 	return p.audioErr
+}
+
+func (p *fakeMixerPipeline) setBroadcastAudio(muted bool, gain float64) error {
+	p.broadcastAudioCalls++
+	p.broadcastMuted = muted
+	p.broadcastGain = gain
+	return p.broadcastAudioErr
 }
 
 func (p *fakeMixerPipeline) stop() error {

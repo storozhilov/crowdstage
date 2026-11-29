@@ -34,6 +34,8 @@ type MixerHealth struct {
 	GuestBroadcastSeconds           int                 `json:"guest_broadcast_seconds"`
 	BroadcastedParticipantIdentity  string              `json:"broadcasted_participant_identity"`
 	PublishingParticipantIdentities []string            `json:"publishing_participant_identities"`
+	BroadcastAudioMuted             bool                `json:"broadcast_audio_muted"`
+	BroadcastAudioGain              float64             `json:"broadcast_audio_gain"`
 	AudioSources                    []AudioSourceHealth `json:"audio_sources"`
 }
 

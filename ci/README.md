@@ -180,9 +180,9 @@ three-by-three layout, that the Guests panel plays the MosaicComposer output,
 and that the Broadcast panel plays the MediaMixer output while the corresponding
 subsystem is running. A dedicated audio project verifies Broadcast audio: it
 subscribes to the broadcast audio track and plays it automatically, the meter
-follows the studio mix, Mute mutes the local playback while the meter keeps
-running, Gain updates the playback level, and the Monitor switch remains a
-disabled stub that is always off. They also verify that the Guests carousel fills its
+follows the studio mix, Mute mutes the remote broadcast stream while local
+playback remains active, Gain changes the remote broadcast level, and the
+Monitor switch remains a disabled stub that is always off. They also verify that the Guests carousel fills its
 two-card row, navigates through more than two streams without wrapping, and
 temporarily broadcasts the selected guest stream before restoring the studio
 broadcast. Clicking the composed mosaic video also temporarily broadcasts the
@@ -564,6 +564,10 @@ It serves the following REST endpoints:
 - `POST /audio/{participant_identity}/gain` sets the audio source gain. The
   request body is `{"gain":1.0}`; the accepted range is 0 to 10. A gain of
   `1.0` leaves the source at its original level.
+- `POST /broadcast/audio/mute` mutes or unmutes the mixed broadcast audio
+  stream. The request body is `{"muted":true}` or `{"muted":false}`.
+- `POST /broadcast/audio/gain` sets the mixed broadcast audio stream gain. The
+  request body is `{"gain":1.0}`; the accepted range is 0 to 10.
 - `GET /health` returns subsystem health as JSON. The response includes the
   LiveKit URL, studio source room, broadcast target room, participant identity,
   and current connection state. The mixer state is `idle`, `running`, or
@@ -578,9 +582,10 @@ It serves the following REST endpoints:
   with its `participant_identity`, `muted`, `solo`, `gain`, and `signal_level`
   fields. `signal_level` is a normalized 0 to 1 RMS level measured from the
   source audio before the mixer, so it reflects the incoming signal rather than
-  the mute, solo, or gain settings. The audio mutation endpoints return HTTP 404
-  for an unknown audio source and HTTP 400 for an invalid request body or gain
-  value.
+  the mute, solo, or gain settings. `broadcast_audio_muted` and
+  `broadcast_audio_gain` report the master controls on the mixed broadcast audio
+  stream. The audio mutation endpoints return HTTP 404 for an unknown audio
+  source and HTTP 400 for an invalid request body or gain value.
 
 The component is managed with the same style of scripts as MosaicComposer:
 
@@ -654,6 +659,9 @@ ControlPlane serves these routes:
   `POST /stop` endpoint.
 - `POST /api/subsystems/media-mixer/switch` calls the MediaMixer `POST /switch`
   endpoint with the selected studio participant identity.
+- `POST /api/subsystems/media-mixer/broadcast-audio-mute` and
+  `POST /api/subsystems/media-mixer/broadcast-audio-gain` call the MediaMixer
+  broadcast audio control endpoints.
 - `POST /api/subsystems/mosaic-composer/start` and
   `POST /api/subsystems/mosaic-composer/stop` call the corresponding
   MosaicComposer endpoint.
@@ -760,9 +768,10 @@ card. Clicking a studio card switches MediaMixer to that participant's video
 stream, and the currently broadcasted card is outlined. The Broadcast panel has
 a vertical audio control unit to the right of the video. Broadcast audio is
 played automatically through the browser's host playback device. The Monitor
-switch is a disabled stub that is always off for now; Mute mutes the local
-playback while the signal meter keeps following the incoming broadcast audio,
-and the vertical gain slider adjusts the playback level. The guests carousel
+switch is a disabled stub that is always off for now. Mute mutes the remote
+broadcast stream, and the vertical gain slider adjusts the remote broadcast
+stream level. Local playback always plays the remote broadcast audio, and the
+signal meter follows it. The guests carousel
 shows the media published to the guests source room and provides the same
 navigation with two cards; clicking a guest card temporarily broadcasts that
 guest for the duration configured in MediaMixer. Clicking the composed mosaic

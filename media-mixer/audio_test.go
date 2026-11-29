@@ -366,6 +366,121 @@ func TestAudioGainHandlerNormalizesNegativeZero(t *testing.T) {
 	}
 }
 
+func TestBroadcastAudioHandlersUpdateTheRunningPipeline(t *testing.T) {
+	pipeline := &fakeMixerPipeline{}
+	mixer := &mediaMixer{
+		pipeline:           pipeline,
+		running:            true,
+		broadcastAudioGain: 1,
+		startPipeline: func(config config) (mediaMixerPipelineAPI, error) {
+			return pipeline, nil
+		},
+	}
+
+	muteRequest := httptest.NewRequest(
+		http.MethodPost,
+		"/broadcast/audio/mute",
+		strings.NewReader(`{"muted":true}`),
+	)
+	muteResponse := httptest.NewRecorder()
+	broadcastAudioMuteHandler(mixer).ServeHTTP(muteResponse, muteRequest)
+
+	if muteResponse.Code != http.StatusOK {
+		t.Fatalf("mute status code = %d, want %d: %s", muteResponse.Code, http.StatusOK, muteResponse.Body.String())
+	}
+	if !mixer.broadcastAudioMuted || !pipeline.broadcastMuted || pipeline.broadcastAudioCalls != 1 {
+		t.Fatalf(
+			"broadcast mute state = mixer %v pipeline %v calls %d, want muted once",
+			mixer.broadcastAudioMuted,
+			pipeline.broadcastMuted,
+			pipeline.broadcastAudioCalls,
+		)
+	}
+
+	gainRequest := httptest.NewRequest(
+		http.MethodPost,
+		"/broadcast/audio/gain",
+		strings.NewReader(`{"gain":0.25}`),
+	)
+	gainResponse := httptest.NewRecorder()
+	broadcastAudioGainHandler(mixer).ServeHTTP(gainResponse, gainRequest)
+
+	if gainResponse.Code != http.StatusOK {
+		t.Fatalf("gain status code = %d, want %d: %s", gainResponse.Code, http.StatusOK, gainResponse.Body.String())
+	}
+	if mixer.broadcastAudioGain != 0.25 || pipeline.broadcastGain != 0.25 {
+		t.Fatalf(
+			"broadcast gain = mixer %v pipeline %v, want 0.25",
+			mixer.broadcastAudioGain,
+			pipeline.broadcastGain,
+		)
+	}
+}
+
+func TestBroadcastAudioHandlersRejectInvalidValues(t *testing.T) {
+	cases := []struct {
+		path   string
+		body   string
+		status int
+	}{
+		{"/broadcast/audio/mute", `{}`, http.StatusBadRequest},
+		{"/broadcast/audio/mute", `not-json`, http.StatusBadRequest},
+		{"/broadcast/audio/gain", `{}`, http.StatusBadRequest},
+		{"/broadcast/audio/gain", `{"gain":-1}`, http.StatusBadRequest},
+		{"/broadcast/audio/gain", `{"gain":11}`, http.StatusBadRequest},
+	}
+
+	for _, tc := range cases {
+		mixer := &mediaMixer{}
+		request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+		response := httptest.NewRecorder()
+		if tc.path == "/broadcast/audio/mute" {
+			broadcastAudioMuteHandler(mixer).ServeHTTP(response, request)
+		} else {
+			broadcastAudioGainHandler(mixer).ServeHTTP(response, request)
+		}
+		if response.Code != tc.status {
+			t.Fatalf("body %q status = %d, want %d", tc.body, response.Code, tc.status)
+		}
+	}
+}
+
+func TestBroadcastAudioGainHandlerNormalizesNegativeZero(t *testing.T) {
+	mixer := &mediaMixer{broadcastAudioGain: 1}
+
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/broadcast/audio/gain",
+		strings.NewReader(`{"gain":-0.0}`),
+	)
+	response := httptest.NewRecorder()
+	broadcastAudioGainHandler(mixer).ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status code = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	if mixer.broadcastAudioGain != 0 || math.Signbit(mixer.broadcastAudioGain) {
+		t.Fatalf("broadcast gain = %v, want positive zero", mixer.broadcastAudioGain)
+	}
+}
+
+func TestMediaMixerHealthReportsBroadcastAudioControls(t *testing.T) {
+	mixer := &mediaMixer{
+		config:              config{InputRoom: "studio", OutputRoom: "broadcast"},
+		broadcastAudioMuted: true,
+		broadcastAudioGain:  0.4,
+	}
+
+	health := mixer.health()
+
+	if !health.Subsystems.Mixer.BroadcastAudioMuted {
+		t.Fatal("broadcast audio muted = false, want true")
+	}
+	if health.Subsystems.Mixer.BroadcastAudioGain != 0.4 {
+		t.Fatalf("broadcast audio gain = %v, want 0.4", health.Subsystems.Mixer.BroadcastAudioGain)
+	}
+}
+
 func TestAudioHandlersRejectUnknownSourcesAndInvalidValues(t *testing.T) {
 	cases := []struct {
 		name     string

@@ -19,6 +19,12 @@ export interface BroadcastAudioMonitorOptions {
   gainSelector: string;
   statusSelector: string;
   tokenURL: string;
+  muteURL: string;
+  gainURL: string;
+}
+
+export interface BroadcastAudioMonitorHandle {
+  setRemoteControls(muted: boolean, gain: number): void;
 }
 
 const DEFAULT_GAIN = 1;
@@ -56,7 +62,7 @@ interface AudioSource {
 
 export function connectBroadcastAudioMonitor(
   options: BroadcastAudioMonitorOptions,
-): void {
+): BroadcastAudioMonitorHandle {
   const muteSwitch = getElement<HTMLButtonElement>(options.muteSwitchSelector);
   const signalLevel = getElement<HTMLElement>(options.signalLevelSelector);
   const gainSlider = getElement<HTMLInputElement>(options.gainSelector);
@@ -68,6 +74,10 @@ export function connectBroadcastAudioMonitor(
   let meterTimer = 0;
   let meterBusy = false;
   let connectionFailed = false;
+  let mutePending = false;
+  let gainPending = false;
+  let gainTimer = 0;
+  let appliedGain = DEFAULT_GAIN;
   const sources = new Map<string, AudioSource>();
 
   gainSlider.value = String(gain);
@@ -93,13 +103,12 @@ export function connectBroadcastAudioMonitor(
 
   function renderOutput(): void {
     status.dataset.outputMuted = String(muted);
+    status.dataset.remoteGain = gain.toFixed(2);
     status.dataset.tracks = String(sources.size);
     for (const source of sources.values()) {
-      source.element.muted = muted;
-      source.track.setVolume(gain);
-      if (!muted) {
-        void source.element.play().catch(() => undefined);
-      }
+      source.element.muted = false;
+      source.track.setVolume(1);
+      void source.element.play().catch(() => undefined);
     }
   }
 
@@ -175,8 +184,8 @@ export function connectBroadcastAudioMonitor(
     element.hidden = true;
     document.body.append(element);
     track.attach(element);
-    element.muted = muted;
-    track.setVolume(gain);
+    element.muted = false;
+    track.setVolume(1);
     void element.play().catch(() => undefined);
 
     sources.set(publication.trackSid, {
@@ -234,6 +243,20 @@ export function connectBroadcastAudioMonitor(
     }
     sources.clear();
     renderOutput();
+  }
+
+  async function postAudioControl(url: string, body: Record<string, unknown>): Promise<void> {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as
+        | { error?: string }
+        | null;
+      throw new Error(payload?.error ?? `audio control request failed with HTTP ${response.status}`);
+    }
   }
 
   async function connect(): Promise<void> {
@@ -302,16 +325,69 @@ export function connectBroadcastAudioMonitor(
   }
 
   muteSwitch.addEventListener('click', () => {
-    muted = !muted;
+    if (mutePending) {
+      return;
+    }
+    const next = !muted;
+    muted = next;
+    mutePending = true;
+    muteSwitch.disabled = true;
     renderMute();
     renderOutput();
+
+    void postAudioControl(options.muteURL, { muted: next })
+      .catch((error: unknown) => {
+        muted = !next;
+        renderMute();
+        renderOutput();
+        setStatus('error', `Broadcast audio mute failed: ${errorMessage(error)}`);
+      })
+      .finally(() => {
+        mutePending = false;
+        muteSwitch.disabled = false;
+      });
   });
 
   gainSlider.addEventListener('input', () => {
     gain = clampGain(Number(gainSlider.value));
     renderGain();
     renderOutput();
+    if (gainTimer !== 0) {
+      window.clearTimeout(gainTimer);
+    }
+    gainTimer = window.setTimeout(() => {
+      gainTimer = 0;
+      gainPending = true;
+      const requestedGain = gain;
+      void postAudioControl(options.gainURL, { gain: requestedGain })
+        .then(() => {
+          appliedGain = requestedGain;
+        })
+        .catch((error: unknown) => {
+          gain = appliedGain;
+          renderGain();
+          renderOutput();
+          setStatus('error', `Broadcast audio gain failed: ${errorMessage(error)}`);
+        })
+        .finally(() => {
+          gainPending = false;
+        });
+    }, 150);
   });
 
   void connect();
+
+  return {
+    setRemoteControls(remoteMuted: boolean, remoteGain: number): void {
+      if (mutePending || gainPending || gainTimer !== 0) {
+        return;
+      }
+      muted = remoteMuted;
+      gain = clampGain(remoteGain);
+      appliedGain = gain;
+      renderMute();
+      renderGain();
+      renderOutput();
+    },
+  };
 }

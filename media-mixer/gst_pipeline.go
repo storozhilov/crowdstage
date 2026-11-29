@@ -25,12 +25,13 @@ const (
 var gstInitOnce sync.Once
 
 type mediaMixerPipeline struct {
-	config     config
-	pipeline   gst.Pipeline
-	mixer      gst.Element
-	audioMixer gst.Element
-	cancel     context.CancelFunc
-	done       chan struct{}
+	config          config
+	pipeline        gst.Pipeline
+	mixer           gst.Element
+	audioMixer      gst.Element
+	broadcastVolume gst.Element
+	cancel          context.CancelFunc
+	done            chan struct{}
 
 	failureMu  sync.Mutex
 	failureErr error
@@ -92,13 +93,20 @@ func startMediaMixerPipeline(config config) (*mediaMixerPipeline, error) {
 		return nil, fmt.Errorf("create GStreamer media mixer pipeline: audio mixer is missing")
 	}
 
+	broadcastVolume := pipeline.GetByName("broadcast-volume")
+	if broadcastVolume == nil {
+		_ = pipeline.SetState(gst.StateNull)
+		return nil, fmt.Errorf("create GStreamer media mixer pipeline: broadcast volume is missing")
+	}
+
 	mixerPipeline := &mediaMixerPipeline{
-		config:       config,
-		pipeline:     pipeline,
-		mixer:        mixer,
-		audioMixer:   audioMixer,
-		nextZOrder:   2,
-		audioSources: make(map[string]*mediaMixerAudioSource),
+		config:          config,
+		pipeline:        pipeline,
+		mixer:           mixer,
+		audioMixer:      audioMixer,
+		broadcastVolume: broadcastVolume,
+		nextZOrder:      2,
+		audioSources:    make(map[string]*mediaMixerAudioSource),
 	}
 
 	if ret := pipeline.SetState(gst.StatePlaying); ret == gst.StateChangeFailure {
@@ -119,6 +127,18 @@ func (p *mediaMixerPipeline) setAudioLevelListener(listener func(publicationSID 
 	p.mu.Lock()
 	p.audioLevelUpdate = listener
 	p.mu.Unlock()
+}
+
+func (p *mediaMixerPipeline) setBroadcastAudio(muted bool, gain float64) error {
+	if p.broadcastVolume == nil {
+		return fmt.Errorf("broadcast audio volume is missing")
+	}
+	volume := gain
+	if muted {
+		volume = 0
+	}
+	p.broadcastVolume.SetObjectProperty("volume", volume)
+	return nil
 }
 
 func (p *mediaMixerPipeline) stop() error {
@@ -535,6 +555,7 @@ audioresample !
 audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved !
 audiomixer name=audio-mixer !
 audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved !
+volume name=broadcast-volume volume=1.0 !
 audioconvert !
 audioresample !
 opusenc !

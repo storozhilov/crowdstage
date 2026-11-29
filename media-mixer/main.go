@@ -20,6 +20,7 @@ type mediaMixerPipelineAPI interface {
 	setSource(source *studioVideo, sourceName string) error
 	clearSource()
 	syncAudioSources(sources []audioSource) error
+	setBroadcastAudio(muted bool, gain float64) error
 	stop() error
 	failure() error
 }
@@ -42,6 +43,8 @@ type mediaMixer struct {
 	guestBroadcastSeconds  int
 	guestBroadcastTimer    *time.Timer
 	guestBroadcastTimerID  uint64
+	broadcastAudioMuted    bool
+	broadcastAudioGain     float64
 
 	opsMu            sync.Mutex
 	videos           studioVideoTracker
@@ -56,6 +59,7 @@ func connectMediaMixer(config config) (*mediaMixer, error) {
 		nextSource:            1,
 		sourceIdentities:      make(map[string]struct{}),
 		guestBroadcastSeconds: defaultGuestBroadcastSeconds,
+		broadcastAudioGain:    1,
 	}
 	mixer.guestClient = lksdk.NewRoomServiceClient(roomServiceURL(config.LiveKitURL), config.APIKey, config.APISecret)
 
@@ -267,6 +271,14 @@ func (m *mediaMixer) reconcileLocked() error {
 		}
 	}
 
+	m.mu.Lock()
+	broadcastAudioMuted := m.broadcastAudioMuted
+	broadcastAudioGain := m.broadcastAudioGain
+	m.mu.Unlock()
+	if err := pipeline.setBroadcastAudio(broadcastAudioMuted, broadcastAudioGain); err != nil {
+		return err
+	}
+
 	if err := pipeline.syncAudioSources(m.audios.list()); err != nil {
 		log.Printf("update media mixer audio sources: %v", err)
 	}
@@ -475,6 +487,8 @@ func (m *mediaMixer) health() HealthResponse {
 	running := m.running
 	broadcasted := m.broadcasted
 	guestBroadcastSeconds := m.guestBroadcastSeconds
+	broadcastAudioMuted := m.broadcastAudioMuted
+	broadcastAudioGain := m.broadcastAudioGain
 	m.mu.Unlock()
 
 	var pipelineErr error
@@ -494,6 +508,8 @@ func (m *mediaMixer) health() HealthResponse {
 		BroadcastedParticipantIdentity:  broadcastedParticipantIdentity,
 		PublishingParticipantIdentities: m.videos.identities(),
 		GuestBroadcastSeconds:           guestBroadcastSeconds,
+		BroadcastAudioMuted:             broadcastAudioMuted,
+		BroadcastAudioGain:              broadcastAudioGain,
 		AudioSources:                    audioSourcesHealth(m.audios.list()),
 	}
 	status := sharedhttp.StatusOK
@@ -561,6 +577,8 @@ func main() {
 	mux.Handle("POST /audio/{identity}/mute", audioMuteHandler(mixer))
 	mux.Handle("POST /audio/{identity}/solo", audioSoloHandler(mixer))
 	mux.Handle("POST /audio/{identity}/gain", audioGainHandler(mixer))
+	mux.Handle("POST /broadcast/audio/mute", broadcastAudioMuteHandler(mixer))
+	mux.Handle("POST /broadcast/audio/gain", broadcastAudioGainHandler(mixer))
 
 	server := &http.Server{
 		Addr:              config.ListenAddr,
