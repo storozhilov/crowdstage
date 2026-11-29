@@ -1,30 +1,27 @@
-In `MixerConsole` implement a broadcast audio monitoring feature.
+In `MixerConsole` implement broadcast audio playback and controls.
 
-An audio which is published to **Broadcast** LiveKit room should be played
-to the audio playback device a web-browser has access to.
-
-Broadcast audio stream should be mixed from the audio-sources published by
-LiveKit participants to the **Studio** LiveKit room. The audio mix should
-be done in accordance to the source audio streams properties:
-
-- Mute/unmute,
-- Solo/unsolo,
-- Gain level.
+`MediaMixer` mixes the audio-only LiveKit participants from the **Studio**
+room into the **Broadcast** room according to their mute, solo, and gain
+settings. The audio published to **Broadcast** is played through the host
+audio playback device available to the browser. No browser microphone or
+return-audio publishing is involved.
 
 On the right of the main broadcast video player on the **Broadcast** panel
-place a vertical audio control unit which as for now should include:
+place a vertical audio control unit containing:
 
-- _Monitor_ switch/indicator - just a stub for the moment, currently always **off**;
-- _Mute/Unmute_ switch/indicator, when **on** the audio is muted in broadcast
-  stream, **off** by default;
-- Vertical signal level indicator similar to what audio-mixers have;
-- Vertical gain level slider-like control similar to what audio-mixers have.
+- _Monitor_ - disabled stub for now, always **off**;
+- _Mute/Unmute_ - controls the remote **Broadcast** stream, **off** by default;
+- vertical signal level indicator for the remote **Broadcast** audio;
+- vertical gain slider for the remote **Broadcast** audio.
 
-Implement a `ci/media-mixer/run_soundcard.sh` script which idea is similar to
-what `ci/media-mixer/run_camera.sh` is based on, but related to virtual
-soundcard creation/drive/removal instead of a video capture device.
+Local playback always plays the remote **Broadcast** stream unchanged; Mute and
+Gain do not mute or attenuate local playback.
 
-As for now let's `ci/media-mixer/run_soundcard.sh` to emulate playback device
-only. Use this script in `MixerConsole` E2E tests as well as
-`ci/media-mixer/run_audio.sh` script to emulate an audio source from the
-studio.
+`MediaMixer` exposes the master broadcast audio controls through REST and
+reports their state in `GET /health`. `MixerConsole` accesses them through
+`ControlPlane`.
+
+Implement `ci/media-mixer/run_soundcard.sh`, based on the
+`ci/media-mixer/run_camera.sh` lifecycle, to create, drive, and remove a virtual
+playback soundcard. Use it in `MixerConsole` E2E tests together with
+`ci/media-mixer/run_audio.sh`, which emulates a studio audio source.
