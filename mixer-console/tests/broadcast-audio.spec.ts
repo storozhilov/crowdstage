@@ -161,11 +161,11 @@ test('broadcast audio playback control unit mutes and adjusts broadcast audio', 
       })
       .toBeGreaterThan(0);
 
-    await gainSlider.fill('0.5');
-    await expect(gainSlider).toHaveAttribute('data-gain', '0.50');
+    await gainSlider.fill('5');
+    await expect(gainSlider).toHaveAttribute('data-gain', '5.00');
     await expect
       .poll(async () => (await broadcastAudioState(mixerURL)).gain, { timeout: 30_000 })
-      .toBe(0.5);
+      .toBe(5);
     await expectPlayback(page, { muted: false, volume: 1 });
 
     await muteSwitch.click();
