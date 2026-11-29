@@ -49,11 +49,19 @@ GROUP_ID="$(id -g)"
 readonly GROUP_ID
 
 info() {
-  printf '%s\n' "$*"
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::notice::%s\n' "$*"
+  else
+    printf '%s\n' "$*"
+  fi
 }
 
 err() {
-  printf 'Error: %s\n' "$*" >&2
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    printf '::error::%s\n' "$*"
+  else
+    printf 'Error: %s\n' "$*" >&2
+  fi
 }
 
 warn() {
