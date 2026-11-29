@@ -284,7 +284,7 @@ if [[ -d "$SYS_MODULE_DIR/snd_aloop" ]]; then
   exit 1
 fi
 
-info "Configuring virtual soundcard hw:${card_index} (${card_id})" >&2
+info "Configuring virtual soundcard hw:${card_index} (${card_id})"
 if ! modprobe snd-aloop index="$card_index" id="$card_id" pcm_substreams=2 enable=1; then
   err "Could not load the snd-aloop kernel module."
   err "Install the module on the host (for example: sudo modprobe snd-aloop)."

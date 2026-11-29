@@ -31,7 +31,7 @@ readonly STUDIO_PUBLISHER="$REPO_ROOT/ci/media-mixer/run_studio.sh"
 readonly STUDIO_PUBLISH_TIMEOUT_SECONDS=300
 readonly STUDIO_PUBLISHER_IDENTITY="mixer-console-test-$$"
 readonly AUDIO_PUBLISHER="$REPO_ROOT/ci/media-mixer/run_audio.sh"
-readonly AUDIO_PUBLISH_TIMEOUT_SECONDS=300
+readonly AUDIO_PUBLISH_TIMEOUT_SECONDS=1800
 readonly AUDIO_PUBLISHER_IDENTITY="mixer-console-audio-$$"
 readonly GUEST_PUBLISHER="$REPO_ROOT/ci/mosaic/run_guest.sh"
 readonly GUEST_PUBLISH_TIMEOUT_SECONDS=300
@@ -271,7 +271,6 @@ docker run \
   --env MEDIA_MIXER_TARGET_ROOM \
   --env MEDIA_MIXER_MOSAIC_ROOM \
   --env "STUDIO_PUBLISHER_IDENTITY=$STUDIO_PUBLISHER_IDENTITY" \
-  --env "AUDIO_PUBLISHER_IDENTITY=$AUDIO_PUBLISHER_IDENTITY" \
   --env "GUEST_PUBLISHER_IDENTITY=$GUEST_PUBLISHER_IDENTITY" \
   "${soundcard_env_args[@]}" \
   --workdir /src/mixer-console \

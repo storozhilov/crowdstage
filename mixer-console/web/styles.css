@@ -293,12 +293,6 @@ main {
   object-fit: contain;
 }
 
-#broadcast-video {
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  margin-top: 1rem;
-}
 
 #guests-video {
   flex: 0 1 auto;
