@@ -14,6 +14,7 @@ const MAX_TOKEN_NAME_LENGTH = 64;
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const TOKEN_TTL = '1h';
 const SUBSYSTEM_TIMEOUT_MS = 5000;
+const MAX_BROADCAST_AUDIO_GAIN = 10;
 
 const REQUIRED_ENV = [
   ['livekitUrl', 'CONTROL_PLANE_LIVEKIT_URL'],
@@ -38,6 +39,17 @@ const TOKEN_ROOMS = new Map([
       canPublish: true,
       canSubscribe: false,
       defaultName: 'Mixer Console Camera',
+      identityRole: 'camera',
+    },
+  ],
+  [
+    'broadcast-monitor',
+    {
+      room: (config) => config.broadcastRoom,
+      canPublish: false,
+      canSubscribe: true,
+      defaultName: 'Mixer Console Monitor',
+      identityRole: 'monitor',
     },
   ],
 ]);
@@ -72,6 +84,13 @@ const SUBSYSTEMS = [
         publishedParticipantIdentities: Array.isArray(publishing)
           ? publishing.filter((identity) => typeof identity === 'string')
           : [],
+      };
+    },
+    broadcastAudio: (health) => {
+      const mixer = health?.subsystems?.mixer ?? {};
+      return {
+        muted: mixer.broadcast_audio_muted === true,
+        gain: typeof mixer.broadcast_audio_gain === 'number' ? mixer.broadcast_audio_gain : 1,
       };
     },
   },
@@ -211,8 +230,9 @@ async function handleRequest(config, request, response) {
     const identityPrefix =
       sanitizeIdentityPrefix(url.searchParams.get('identity_prefix')) || config.identityPrefix;
 
-    const identity = canPublish
-      ? `${identityPrefix}-camera-${randomUUID()}`
+    const identityRole = tokenRoom?.identityRole || (canPublish ? 'camera' : '');
+    const identity = identityRole
+      ? `${identityPrefix}-${identityRole}-${randomUUID()}`
       : `${identityPrefix}-${randomUUID()}`;
     const defaultName = tokenRoom?.defaultName ?? (tokenRoom ? 'Mixer Console' : 'Bus Monitor');
     const accessToken = new AccessToken(config.apiKey, config.apiSecret, {
@@ -245,7 +265,9 @@ async function handleRequest(config, request, response) {
     return;
   }
 
-  const actionMatch = url.pathname.match(/^\/api\/subsystems\/([^/]+)\/(start|stop|switch)$/);
+  const actionMatch = url.pathname.match(
+    /^\/api\/subsystems\/([^/]+)\/(start|stop|switch|broadcast-audio-mute|broadcast-audio-gain)$/,
+  );
   if (actionMatch) {
     if (request.method !== 'POST') {
       methodNotAllowed(response, ['POST']);
@@ -255,6 +277,37 @@ async function handleRequest(config, request, response) {
     const subsystem = SUBSYSTEMS.find((entry) => entry.id === actionMatch[1]);
     if (!subsystem) {
       sendJson(response, 404, { status: 'error', error: 'unknown subsystem' });
+      return;
+    }
+
+    if (actionMatch[2] === 'broadcast-audio-mute' || actionMatch[2] === 'broadcast-audio-gain') {
+      if (!subsystem.broadcastAudio) {
+        sendJson(response, 404, { status: 'error', error: 'unknown subsystem action' });
+        return;
+      }
+
+      const body = await readJsonRequest(request);
+      const key = actionMatch[2] === 'broadcast-audio-mute' ? 'muted' : 'gain';
+      const value = body?.[key];
+      if (
+        (key === 'muted' && typeof value !== 'boolean') ||
+        (key === 'gain' &&
+          (typeof value !== 'number' ||
+            !Number.isFinite(value) ||
+            value < 0 ||
+            value > MAX_BROADCAST_AUDIO_GAIN))
+      ) {
+        sendJson(response, 400, { status: 'error', error: `invalid ${key}` });
+        return;
+      }
+
+      const result = await setSubsystemBroadcastAudio(
+        subsystem,
+        config[subsystem.urlKey],
+        key,
+        value,
+      );
+      sendJson(response, result.statusCode, result.body);
       return;
     }
 
@@ -350,6 +403,9 @@ async function readSubsystemStatus(subsystem, baseURL) {
   if (subsystem.studio) {
     status.studio = subsystem.studio(health);
   }
+  if (subsystem.broadcastAudio) {
+    status.broadcastAudio = subsystem.broadcastAudio(health);
+  }
   return status;
 }
 
@@ -379,6 +435,52 @@ async function setSubsystemSource(subsystem, baseURL, participantIdentity) {
       statusCode: 200,
       body: {
         status: 'switched',
+        subsystem: result,
+      },
+    };
+  } catch (error) {
+    return {
+      statusCode: 502,
+      body: {
+        status: 'error',
+        subsystem: {
+          id: subsystem.id,
+          title: subsystem.title,
+          ok: false,
+          error: errorMessage(error),
+        },
+      },
+    };
+  }
+}
+
+async function setSubsystemBroadcastAudio(subsystem, baseURL, key, value) {
+  const path = key === 'muted' ? 'mute' : 'gain';
+  try {
+    const response = await fetch(`${baseURL}/broadcast/audio/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [key]: value }),
+      signal: AbortSignal.timeout(SUBSYSTEM_TIMEOUT_MS),
+    });
+    const body = await parseJsonBody(response);
+
+    const result = {
+      id: subsystem.id,
+      title: subsystem.title,
+      ok: response.ok,
+    };
+    if (body !== null) {
+      result.response = body;
+    }
+    if (!response.ok) {
+      result.error = body?.error ?? `subsystem returned HTTP ${response.status}`;
+      return { statusCode: 502, body: { status: 'error', subsystem: result } };
+    }
+    return {
+      statusCode: 200,
+      body: {
+        status: 'updated',
         subsystem: result,
       },
     };

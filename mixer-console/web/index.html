@@ -16,7 +16,68 @@
               Connecting to the broadcast room...
             </p>
           </header>
-          <video id="broadcast-video" autoplay playsinline muted></video>
+          <div class="broadcast-content">
+            <video id="broadcast-video" autoplay playsinline muted></video>
+            <aside id="broadcast-audio-monitor" class="audio-monitor" aria-label="Broadcast audio">
+              <div class="audio-monitor-controls">
+                <button
+                  id="broadcast-monitor-switch"
+                  class="audio-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  aria-disabled="true"
+                  data-state="off"
+                  disabled
+                >
+                  Monitor
+                </button>
+                <button
+                  id="broadcast-mute-switch"
+                  class="audio-switch"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                  data-state="off"
+                >
+                  Mute
+                </button>
+              </div>
+              <div
+                id="broadcast-signal-level"
+                class="audio-meter"
+                role="meter"
+                aria-label="Broadcast audio signal level"
+                aria-valuemin="0"
+                aria-valuemax="1"
+                aria-valuenow="0"
+                data-level="0"
+              >
+                <span class="audio-meter-fill"></span>
+              </div>
+              <label class="audio-gain">
+                <span>Gain</span>
+                <input
+                  id="broadcast-gain"
+                  type="range"
+                  min="0"
+                  max="10"
+                  step="0.01"
+                  value="1"
+                  aria-label="Broadcast audio monitor gain"
+                />
+              </label>
+              <p
+                id="broadcast-audio-status"
+                class="audio-monitor-status"
+                data-state="connecting"
+                role="status"
+                aria-live="polite"
+              >
+                Connecting broadcast audio monitor...
+              </p>
+            </aside>
+          </div>
         </section>
         <section id="guests-panel" aria-labelledby="guests-panel-title">
           <header class="panel-header">

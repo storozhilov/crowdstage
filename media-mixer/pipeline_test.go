@@ -111,6 +111,7 @@ func TestMediaMixerPipelineDescriptionMixesStudioAudioIntoOneStereoTrack(t *test
 		"audiotestsrc is-live=true wave=silence",
 		"audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved",
 		"audiomixer name=audio-mixer",
+		"volume name=broadcast-volume volume=1.0",
 		"opusenc",
 		`audio-caps="audio/x-opus"`,
 		"sink.",
@@ -119,6 +120,16 @@ func TestMediaMixerPipelineDescriptionMixesStudioAudioIntoOneStereoTrack(t *test
 		if !strings.Contains(description, want) {
 			t.Errorf("pipeline description does not contain %q:\n%s", want, description)
 		}
+	}
+
+	audioMixerIndex := strings.Index(description, "audiomixer name=audio-mixer")
+	broadcastVolumeIndex := strings.Index(description, "volume name=broadcast-volume")
+	encoderIndex := strings.Index(description, "opusenc")
+	if audioMixerIndex < 0 || broadcastVolumeIndex < audioMixerIndex || encoderIndex < broadcastVolumeIndex {
+		t.Errorf(
+			"broadcast volume must be placed after the audiomixer and before the encoder:\n%s",
+			description,
+		)
 	}
 }
 

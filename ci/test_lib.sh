@@ -256,5 +256,23 @@ assert_eq "0" "$out" "force_requested defaults to 0"
 out="$(run_snippet 'source ci/lib.sh; force_requested --force')"
 assert_eq "1" "$out" "force_requested accepts --force"
 
+out="$(GITHUB_ACTIONS=false info "test info" 2>&1)"
+assert_eq "test info" "$out" "info prints a local message"
+
+out="$(GITHUB_ACTIONS=true info "test info" 2>&1)"
+assert_eq "::notice::test info" "$out" "info emits a GitHub Actions notice annotation"
+
+out="$(GITHUB_ACTIONS=false err "test error" 2>&1)"
+assert_eq "Error: test error" "$out" "err prints a local error"
+
+out="$(GITHUB_ACTIONS=true err "test error" 2>&1)"
+assert_eq "::error::test error" "$out" "err emits a GitHub Actions error annotation"
+
+out="$(GITHUB_ACTIONS=false warn "test warning" 2>&1)"
+assert_eq "Warning: test warning" "$out" "warn prints a local warning"
+
+out="$(GITHUB_ACTIONS=true warn "test warning" 2>&1)"
+assert_eq "::warning::test warning" "$out" "warn emits a GitHub Actions warning annotation"
+
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 exit "$failed"

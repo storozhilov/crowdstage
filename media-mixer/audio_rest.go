@@ -74,17 +74,10 @@ func audioGainHandler(mixer *mediaMixer) http.HandlerFunc {
 			sharedhttp.WriteError(w, http.StatusBadRequest, errors.New("gain is required"))
 			return
 		}
-		gain := *request.Gain
-		if math.IsNaN(gain) || math.IsInf(gain, 0) || gain < 0 || gain > maxAudioGain {
-			sharedhttp.WriteError(
-				w,
-				http.StatusBadRequest,
-				fmt.Errorf("gain must be between 0 and %v", maxAudioGain),
-			)
+		gain, err := validateAudioGain(*request.Gain)
+		if err != nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, err)
 			return
-		}
-		if gain == 0 && math.Signbit(gain) {
-			gain = 0
 		}
 		if err := mixer.setAudioGain(r.PathValue("identity"), gain); err != nil {
 			writeAudioError(w, err)
@@ -92,6 +85,16 @@ func audioGainHandler(mixer *mediaMixer) http.HandlerFunc {
 		}
 		sharedhttp.WriteResponse(w, "updated")
 	}
+}
+
+func validateAudioGain(gain float64) (float64, error) {
+	if math.IsNaN(gain) || math.IsInf(gain, 0) || gain < 0 || gain > maxAudioGain {
+		return 0, fmt.Errorf("gain must be between 0 and %v", maxAudioGain)
+	}
+	if gain == 0 && math.Signbit(gain) {
+		return 0, nil
+	}
+	return gain, nil
 }
 
 func decodeAudioRequest(w http.ResponseWriter, r *http.Request, target any) error {
@@ -141,4 +144,86 @@ func (m *mediaMixer) updateAudioSource(participantIdentity string, update func(*
 		return fmt.Errorf("%w: %q", errAudioSourceNotFound, participantIdentity)
 	}
 	return m.reconcile()
+}
+
+func broadcastAudioMuteHandler(mixer *mediaMixer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var request audioMuteRequest
+		if err := decodeAudioRequest(w, r, &request); err != nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, err)
+			return
+		}
+		if request.Muted == nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, errors.New("muted is required"))
+			return
+		}
+		if err := mixer.setBroadcastAudioMuted(*request.Muted); err != nil {
+			sharedhttp.WriteError(w, http.StatusInternalServerError, err)
+			return
+		}
+		sharedhttp.WriteResponse(w, "updated")
+	}
+}
+
+func broadcastAudioGainHandler(mixer *mediaMixer) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var request audioGainRequest
+		if err := decodeAudioRequest(w, r, &request); err != nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, err)
+			return
+		}
+		if request.Gain == nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, errors.New("gain is required"))
+			return
+		}
+		gain, err := validateAudioGain(*request.Gain)
+		if err != nil {
+			sharedhttp.WriteError(w, http.StatusBadRequest, err)
+			return
+		}
+		if err := mixer.setBroadcastAudioGain(gain); err != nil {
+			sharedhttp.WriteError(w, http.StatusInternalServerError, err)
+			return
+		}
+		sharedhttp.WriteResponse(w, "updated")
+	}
+}
+
+func (m *mediaMixer) setBroadcastAudioMuted(muted bool) error {
+	return m.updateBroadcastAudio(&muted, nil)
+}
+
+func (m *mediaMixer) setBroadcastAudioGain(gain float64) error {
+	return m.updateBroadcastAudio(nil, &gain)
+}
+
+func (m *mediaMixer) updateBroadcastAudio(muted *bool, gain *float64) error {
+	m.opsMu.Lock()
+	defer m.opsMu.Unlock()
+
+	m.mu.Lock()
+	nextMuted := m.broadcastAudioMuted
+	nextGain := m.broadcastAudioGain
+	pipeline := m.pipeline
+	running := m.running
+	m.mu.Unlock()
+
+	if muted != nil {
+		nextMuted = *muted
+	}
+	if gain != nil {
+		nextGain = *gain
+	}
+
+	if running && pipeline != nil {
+		if err := pipeline.setBroadcastAudio(nextMuted, nextGain); err != nil {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	m.broadcastAudioMuted = nextMuted
+	m.broadcastAudioGain = nextGain
+	m.mu.Unlock()
+	return nil
 }

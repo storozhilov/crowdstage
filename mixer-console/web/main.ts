@@ -1,3 +1,7 @@
+import {
+  connectBroadcastAudioMonitor,
+  type BroadcastAudioMonitorHandle,
+} from './broadcast-audio';
 import { connectCameraSources } from './camera-sources';
 import { connectCardRowView, connectRoomView, type CardRowViewHandle } from './room-view';
 
@@ -21,6 +25,11 @@ interface StudioStatus {
   publishedParticipantIdentities: string[];
 }
 
+interface BroadcastAudioStatus {
+  muted: boolean;
+  gain: number;
+}
+
 interface SubsystemStatus {
   id: string;
   title: string;
@@ -29,6 +38,7 @@ interface SubsystemStatus {
   state: string | null;
   parameters: Parameter[];
   studio?: StudioStatus;
+  broadcastAudio?: BroadcastAudioStatus;
   error?: string;
 }
 
@@ -70,6 +80,7 @@ const pending = new Set<string>();
 let statusInFlight = false;
 let guestsView: CardRowViewHandle | null = null;
 let studioView: CardRowViewHandle | null = null;
+let broadcastAudioView: BroadcastAudioMonitorHandle | null = null;
 
 function getElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -177,6 +188,12 @@ function renderStatus(status: StatusResponse): void {
   studioView?.setSelectedParticipant(
     mediaMixer?.studio?.broadcastedParticipantIdentity ?? null,
   );
+  if (mediaMixer?.broadcastAudio) {
+    broadcastAudioView?.setRemoteControls(
+      mediaMixer.broadcastAudio.muted,
+      mediaMixer.broadcastAudio.gain,
+    );
+  }
 }
 
 function renderSubsystem(panel: Panel, subsystem: SubsystemStatus | undefined): void {
@@ -345,6 +362,15 @@ connectRoomView({
   liveText: 'Broadcast is live',
   errorText: 'Broadcast error',
   playbackErrorText: 'Could not start broadcast playback',
+});
+broadcastAudioView = connectBroadcastAudioMonitor({
+  muteSwitchSelector: '#broadcast-mute-switch',
+  signalLevelSelector: '#broadcast-signal-level',
+  gainSelector: '#broadcast-gain',
+  statusSelector: '#broadcast-audio-status',
+  tokenURL: controlPlaneURL('/token?room=broadcast-monitor'),
+  muteURL: controlPlaneURL('/api/subsystems/media-mixer/broadcast-audio-mute'),
+  gainURL: controlPlaneURL('/api/subsystems/media-mixer/broadcast-audio-gain'),
 });
 connectRoomView({
   videoSelector: '#guests-video',
