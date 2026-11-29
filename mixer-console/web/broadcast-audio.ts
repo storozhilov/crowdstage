@@ -77,6 +77,7 @@ export function connectBroadcastAudioMonitor(
   let mutePending = false;
   let gainPending = false;
   let gainTimer = 0;
+  let gainRequestID = 0;
   let appliedGain = DEFAULT_GAIN;
   const sources = new Map<string, AudioSource>();
 
@@ -235,7 +236,7 @@ export function connectBroadcastAudioMonitor(
     }
   }
 
-  async function closeAudio(): Promise<void> {
+  function closeAudio(): void {
     stopMeter();
     for (const source of sources.values()) {
       source.track.detach(source.element);
@@ -293,7 +294,7 @@ export function connectBroadcastAudioMonitor(
       });
       activeRoom.on(RoomEvent.Disconnected, () => {
         const showDisconnected = !connectionFailed;
-        void closeAudio();
+        closeAudio();
         if (room === activeRoom) {
           room = null;
         }
@@ -319,7 +320,7 @@ export function connectBroadcastAudioMonitor(
         room.disconnect();
         room = null;
       }
-      await closeAudio();
+      closeAudio();
       setStatus('error', `Broadcast audio failed: ${errorMessage(error)}`);
     }
   }
@@ -358,19 +359,27 @@ export function connectBroadcastAudioMonitor(
     gainTimer = window.setTimeout(() => {
       gainTimer = 0;
       gainPending = true;
+      const requestID = ++gainRequestID;
       const requestedGain = gain;
       void postAudioControl(options.gainURL, { gain: requestedGain })
         .then(() => {
-          appliedGain = requestedGain;
+          if (requestID === gainRequestID) {
+            appliedGain = requestedGain;
+          }
         })
         .catch((error: unknown) => {
+          if (requestID !== gainRequestID) {
+            return;
+          }
           gain = appliedGain;
           renderGain();
           renderOutput();
           setStatus('error', `Broadcast audio gain failed: ${errorMessage(error)}`);
         })
         .finally(() => {
-          gainPending = false;
+          if (requestID === gainRequestID) {
+            gainPending = false;
+          }
         });
     }, 150);
   });

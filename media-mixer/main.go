@@ -259,6 +259,8 @@ func (m *mediaMixer) reconcileLocked() error {
 	guestBroadcast := m.guestBroadcast
 	broadcasted := m.broadcasted
 	pipeline := m.pipeline
+	broadcastAudioMuted := m.broadcastAudioMuted
+	broadcastAudioGain := m.broadcastAudioGain
 	m.mu.Unlock()
 
 	if !running {
@@ -271,10 +273,6 @@ func (m *mediaMixer) reconcileLocked() error {
 		}
 	}
 
-	m.mu.Lock()
-	broadcastAudioMuted := m.broadcastAudioMuted
-	broadcastAudioGain := m.broadcastAudioGain
-	m.mu.Unlock()
 	if err := pipeline.setBroadcastAudio(broadcastAudioMuted, broadcastAudioGain); err != nil {
 		return err
 	}
