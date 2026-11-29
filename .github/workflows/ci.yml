@@ -70,8 +70,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             "linux-headers-$(uname -r)" \
-            "linux-modules-extra-$(uname -r)" \
             v4l2loopback-dkms
+          if ! modinfo snd-aloop >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends \
+              "linux-modules-$(uname -r)" || true
+          fi
+          if ! modinfo snd-aloop >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends \
+              "linux-modules-extra-$(uname -r)"
+          fi
           modinfo snd-aloop >/dev/null
 
       - name: Run MixerConsole tests
