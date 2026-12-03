@@ -182,7 +182,7 @@ async function createFakeSubsystem(
     if (request.method === 'POST' && url.pathname === '/switch') {
       const rawBody = await readRequestBody(request);
       calls.push(`BODY /switch ${rawBody}`);
-      const result = onSwitch?.(rawBody) ?? {
+      const result = (await onSwitch?.(rawBody)) ?? {
         statusCode: 409,
         body: { status: 'error', error: 'participant is not publishing video' },
       };
@@ -967,6 +967,35 @@ test('studio stream switch reports when the participant has no video', async (t)
   assert.equal(body.status, 'error');
   assert.equal(body.subsystem.ok, false);
   assert.match(body.subsystem.error, /not publishing video/);
+});
+
+test('studio stream switch waits longer than the status timeout', async (t) => {
+  const mosaic = await createFakeSubsystem(t, () => ({ body: mosaicHealth() }));
+  const mixer = await createFakeSubsystem(
+    t,
+    () => ({ body: mixerHealth({ state: 'running' }) }),
+    {
+      onSwitch: () =>
+        new Promise((resolve) => {
+          setTimeout(
+            () => resolve({ statusCode: 200, body: { status: 'switched' } }),
+            5500,
+          );
+        }),
+    },
+  );
+  const consoleURL = await startTestConsole(t, mosaic.baseURL, mixer.baseURL);
+
+  const response = await fetch(`${consoleURL}/api/subsystems/media-mixer/switch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ participant_identity: 'studio-b-video' }),
+  });
+
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.status, 'switched');
+  assert.equal(body.subsystem.ok, true);
 });
 
 test('token endpoint returns a subscribe-only token for the mosaic room', async (t) => {

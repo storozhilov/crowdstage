@@ -14,6 +14,10 @@ const MAX_TOKEN_NAME_LENGTH = 64;
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 const TOKEN_TTL = '1h';
 const SUBSYSTEM_TIMEOUT_MS = 5000;
+// A source switch may need to look up a guest and attach a fresh LiveKit
+// subscriber; MediaMixer budgets up to 5s for the lookup plus 10s for the
+// attach.
+const SOURCE_SWITCH_TIMEOUT_MS = 20000;
 const MAX_BROADCAST_AUDIO_GAIN = 10;
 
 const REQUIRED_ENV = [
@@ -415,7 +419,7 @@ async function setSubsystemSource(subsystem, baseURL, participantIdentity) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ participant_identity: participantIdentity }),
-      signal: AbortSignal.timeout(SUBSYSTEM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(SOURCE_SWITCH_TIMEOUT_MS),
     });
     const body = await parseJsonBody(response);
 

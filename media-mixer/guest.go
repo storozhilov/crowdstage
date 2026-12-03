@@ -23,12 +23,20 @@ func (m *mediaMixer) updateGuestBroadcastSeconds(seconds int) {
 	m.mu.Lock()
 	changed := m.guestBroadcastSeconds != seconds
 	m.guestBroadcastSeconds = seconds
-	active := m.guestBroadcast != nil
 	m.mu.Unlock()
 
-	if changed && active {
+	// While a guest is still attaching or waiting for the mixer to start, the
+	// timer is armed by applySourceLocked or the failed-attach cleanup.
+	if changed && m.guestBroadcastAttached() {
 		m.scheduleGuestBroadcastExpiry()
 	}
+}
+
+func (m *mediaMixer) guestBroadcastAttached() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.guestBroadcast != nil && sameStudioVideo(m.guestBroadcast, m.broadcasted)
 }
 
 func (m *mediaMixer) broadcastGuestLocked(guest *studioVideo) error {
@@ -36,33 +44,43 @@ func (m *mediaMixer) broadcastGuestLocked(guest *studioVideo) error {
 	sameGuest := m.guestBroadcast != nil &&
 		m.guestBroadcast.participantIdentity == guest.participantIdentity
 	m.guestBroadcast = guest
+	if !sameGuest {
+		m.cancelGuestBroadcastExpiryLocked()
+	}
 	running := m.running
 	m.mu.Unlock()
 
-	// Repeated clicks for the same guest keep the original timeout. A fresh
-	// timer is only scheduled when a different guest starts broadcasting.
-	if !sameGuest {
-		m.scheduleGuestBroadcastExpiry()
-	}
+	// A successful repeated click for the same guest keeps the original
+	// timeout. The new timer is armed by applySourceLocked once the source is
+	// attached; a failed switch cleans up a guest that is not on air.
 	if !running {
 		return nil
 	}
 
 	if _, err := m.ensurePipelineLocked(); err != nil {
+		if !m.guestBroadcastAttached() {
+			m.scheduleGuestBroadcastExpiry()
+		}
 		return err
 	}
-	return m.reconcileLocked()
+	if err := m.reconcileLocked(); err != nil {
+		// Fall back to the time-based cleanup so a guest that failed to attach
+		// does not override the studio source indefinitely. An already attached
+		// guest keeps its original timeout.
+		if !m.guestBroadcastAttached() {
+			m.scheduleGuestBroadcastExpiry()
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *mediaMixer) scheduleGuestBroadcastExpiry() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.guestBroadcastTimerID++
+	m.cancelGuestBroadcastExpiryLocked()
 	timerID := m.guestBroadcastTimerID
-	if m.guestBroadcastTimer != nil {
-		m.guestBroadcastTimer.Stop()
-	}
 
 	seconds := m.guestBroadcastSeconds
 	if seconds <= 0 {
@@ -71,6 +89,14 @@ func (m *mediaMixer) scheduleGuestBroadcastExpiry() {
 	m.guestBroadcastTimer = time.AfterFunc(time.Duration(seconds)*time.Second, func() {
 		m.expireGuestBroadcast(timerID)
 	})
+}
+
+func (m *mediaMixer) cancelGuestBroadcastExpiryLocked() {
+	m.guestBroadcastTimerID++
+	if m.guestBroadcastTimer != nil {
+		m.guestBroadcastTimer.Stop()
+		m.guestBroadcastTimer = nil
+	}
 }
 
 func (m *mediaMixer) expireGuestBroadcast(timerID uint64) {
@@ -92,11 +118,7 @@ func (m *mediaMixer) expireGuestBroadcast(timerID uint64) {
 }
 
 func (m *mediaMixer) clearGuestBroadcastLocked() {
-	m.guestBroadcastTimerID++
-	if m.guestBroadcastTimer != nil {
-		m.guestBroadcastTimer.Stop()
-		m.guestBroadcastTimer = nil
-	}
+	m.cancelGuestBroadcastExpiryLocked()
 	m.guestBroadcast = nil
 }
 
