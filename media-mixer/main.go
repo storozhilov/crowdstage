@@ -375,7 +375,11 @@ func (m *mediaMixer) applySourceLocked(next *studioVideo, updateSelection bool) 
 	m.mu.Lock()
 	m.broadcasted = next
 	m.selectedSourceIdentity = sourceIdentity
+	broadcastGuest := sameStudioVideo(m.guestBroadcast, next)
 	m.mu.Unlock()
+	if broadcastGuest {
+		m.scheduleGuestBroadcastExpiry()
+	}
 	return nil
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -236,6 +237,72 @@ func TestMediaMixerRepeatedGuestSwitchKeepsTheOriginalTimeout(t *testing.T) {
 	}
 
 	waitForBroadcastedParticipant(t, mixer, "publisher-a", 3200*time.Millisecond)
+}
+
+func TestMediaMixerGuestTimeoutStartsAfterTheSourceAttaches(t *testing.T) {
+	studio := &studioVideo{participantIdentity: "publisher-a", publicationSID: "TR_a"}
+	guest := &studioVideo{
+		participantIdentity: "guest-a",
+		publicationSID:      "TR_guest",
+		room:                "guests",
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	pipeline := &fakeMixerPipeline{
+		source:     studio,
+		setStarted: started,
+		setRelease: release,
+	}
+	mixer := &mediaMixer{
+		config:                config{GuestRoom: "guests"},
+		running:               true,
+		pipeline:              pipeline,
+		selected:              studio,
+		broadcasted:           studio,
+		guestBroadcastSeconds: 1,
+		guestLookup: func(string) (*studioVideo, error) {
+			return guest, nil
+		},
+	}
+	mixer.videos.add(*studio)
+
+	switched := make(chan error, 1)
+	go func() {
+		switched <- mixer.switchSource("guest-a")
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the guest source to start attaching")
+	}
+
+	// Hold the attach past the temporary guest duration. The timeout must not
+	// consume the visibility window while the guest is still being attached.
+	time.Sleep(1200 * time.Millisecond)
+	close(release)
+
+	if err := <-switched; err != nil {
+		t.Fatalf("switch source: %v", err)
+	}
+	if pipeline.source == nil || pipeline.source.participantIdentity != "guest-a" {
+		t.Fatalf("pipeline source = %+v, want guest-a", pipeline.source)
+	}
+
+	// The guest must stay broadcasted for its full duration measured from the
+	// moment it was attached.
+	checkUntil := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(checkUntil) {
+		mixer.mu.Lock()
+		broadcasted := mixer.broadcasted
+		mixer.mu.Unlock()
+		if broadcasted == nil || broadcasted.participantIdentity != "guest-a" {
+			t.Fatalf("broadcasted = %+v, want guest-a right after the slow attach", broadcasted)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	waitForBroadcastedParticipant(t, mixer, "publisher-a", 3*time.Second)
 }
 
 func TestMediaMixerGuestDurationUpdateReschedulesTheTimeout(t *testing.T) {
@@ -673,10 +740,21 @@ type fakeMixerPipeline struct {
 	audioErr            error
 	broadcastAudioErr   error
 	failureErr          error
+	setStarted          chan struct{}
+	setRelease          <-chan struct{}
+	setStartedOnce      sync.Once
 }
 
 func (p *fakeMixerPipeline) setSource(source *studioVideo, sourceName string) error {
 	p.setCalls++
+	if p.setStarted != nil {
+		p.setStartedOnce.Do(func() {
+			close(p.setStarted)
+		})
+	}
+	if p.setRelease != nil {
+		<-p.setRelease
+	}
 	if p.setErr != nil {
 		return p.setErr
 	}

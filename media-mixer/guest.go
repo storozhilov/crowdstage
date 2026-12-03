@@ -36,33 +36,41 @@ func (m *mediaMixer) broadcastGuestLocked(guest *studioVideo) error {
 	sameGuest := m.guestBroadcast != nil &&
 		m.guestBroadcast.participantIdentity == guest.participantIdentity
 	m.guestBroadcast = guest
+	if !sameGuest {
+		m.cancelGuestBroadcastExpiryLocked()
+	}
 	running := m.running
 	m.mu.Unlock()
 
-	// Repeated clicks for the same guest keep the original timeout. A fresh
-	// timer is only scheduled when a different guest starts broadcasting.
-	if !sameGuest {
-		m.scheduleGuestBroadcastExpiry()
-	}
+	// Repeated clicks for the same guest keep the original timeout. The new
+	// timer is armed by applySourceLocked only once the source is attached.
 	if !running {
 		return nil
 	}
 
 	if _, err := m.ensurePipelineLocked(); err != nil {
+		if !sameGuest {
+			m.scheduleGuestBroadcastExpiry()
+		}
 		return err
 	}
-	return m.reconcileLocked()
+	if err := m.reconcileLocked(); err != nil {
+		// Fall back to the time-based cleanup so a guest that failed to attach
+		// does not override the studio source indefinitely.
+		if !sameGuest {
+			m.scheduleGuestBroadcastExpiry()
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *mediaMixer) scheduleGuestBroadcastExpiry() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.guestBroadcastTimerID++
+	m.cancelGuestBroadcastExpiryLocked()
 	timerID := m.guestBroadcastTimerID
-	if m.guestBroadcastTimer != nil {
-		m.guestBroadcastTimer.Stop()
-	}
 
 	seconds := m.guestBroadcastSeconds
 	if seconds <= 0 {
@@ -71,6 +79,14 @@ func (m *mediaMixer) scheduleGuestBroadcastExpiry() {
 	m.guestBroadcastTimer = time.AfterFunc(time.Duration(seconds)*time.Second, func() {
 		m.expireGuestBroadcast(timerID)
 	})
+}
+
+func (m *mediaMixer) cancelGuestBroadcastExpiryLocked() {
+	m.guestBroadcastTimerID++
+	if m.guestBroadcastTimer != nil {
+		m.guestBroadcastTimer.Stop()
+		m.guestBroadcastTimer = nil
+	}
 }
 
 func (m *mediaMixer) expireGuestBroadcast(timerID uint64) {
@@ -92,11 +108,7 @@ func (m *mediaMixer) expireGuestBroadcast(timerID uint64) {
 }
 
 func (m *mediaMixer) clearGuestBroadcastLocked() {
-	m.guestBroadcastTimerID++
-	if m.guestBroadcastTimer != nil {
-		m.guestBroadcastTimer.Stop()
-		m.guestBroadcastTimer = nil
-	}
+	m.cancelGuestBroadcastExpiryLocked()
 	m.guestBroadcast = nil
 }
 
