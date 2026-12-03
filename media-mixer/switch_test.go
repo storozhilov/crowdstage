@@ -305,6 +305,132 @@ func TestMediaMixerGuestTimeoutStartsAfterTheSourceAttaches(t *testing.T) {
 	waitForBroadcastedParticipant(t, mixer, "publisher-a", 3*time.Second)
 }
 
+func TestMediaMixerGuestDurationUpdateWhileStoppedDoesNotStartTheTimeout(t *testing.T) {
+	studio := &studioVideo{participantIdentity: "publisher-a", publicationSID: "TR_a"}
+	guest := &studioVideo{
+		participantIdentity: "guest-a",
+		publicationSID:      "TR_guest",
+		room:                "guests",
+	}
+	pipeline := &fakeMixerPipeline{source: studio}
+	mixer := &mediaMixer{
+		config:                config{GuestRoom: "guests"},
+		pipeline:              pipeline,
+		selected:              studio,
+		guestBroadcastSeconds: 3600,
+		guestLookup: func(string) (*studioVideo, error) {
+			return guest, nil
+		},
+	}
+	mixer.videos.add(*studio)
+
+	if err := mixer.switchSource("guest-a"); err != nil {
+		t.Fatalf("switch source: %v", err)
+	}
+	mixer.updateGuestBroadcastSeconds(1)
+
+	time.Sleep(1200 * time.Millisecond)
+
+	mixer.mu.Lock()
+	guestBroadcast := mixer.guestBroadcast
+	mixer.mu.Unlock()
+	if guestBroadcast == nil {
+		t.Fatal("guest broadcast expired before the source was attached")
+	}
+
+	if err := mixer.start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if pipeline.source == nil || pipeline.source.participantIdentity != "guest-a" {
+		t.Fatalf("pipeline source = %+v, want guest-a", pipeline.source)
+	}
+
+	waitForBroadcastedParticipant(t, mixer, "publisher-a", 3*time.Second)
+}
+
+func TestMediaMixerRepeatedGuestSwitchFailureStillExpiresThePendingGuest(t *testing.T) {
+	studio := &studioVideo{participantIdentity: "publisher-a", publicationSID: "TR_a"}
+	guest := &studioVideo{
+		participantIdentity: "guest-a",
+		publicationSID:      "TR_guest",
+		room:                "guests",
+	}
+	pipeline := &fakeMixerPipeline{source: studio, setErr: errors.New("source attach failed")}
+	mixer := &mediaMixer{
+		config:                config{GuestRoom: "guests"},
+		running:               true,
+		pipeline:              pipeline,
+		selected:              studio,
+		broadcasted:           studio,
+		guestBroadcastSeconds: 1,
+		guestLookup: func(string) (*studioVideo, error) {
+			return guest, nil
+		},
+	}
+	mixer.videos.add(*studio)
+
+	mixer.mu.Lock()
+	mixer.guestBroadcast = guest
+	mixer.mu.Unlock()
+
+	if err := mixer.switchSource("guest-a"); err == nil {
+		t.Fatal("switch source succeeded with a failing pipeline")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mixer.mu.Lock()
+		pending := mixer.guestBroadcast
+		mixer.mu.Unlock()
+		if pending == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf(
+				"guest broadcast = %+v, want it to expire after a failed repeated switch",
+				pending,
+			)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestMediaMixerFailedRepeatedGuestSwitchKeepsTheOriginalTimeout(t *testing.T) {
+	studio := &studioVideo{participantIdentity: "publisher-a", publicationSID: "TR_a"}
+	guest := &studioVideo{
+		participantIdentity: "guest-a",
+		publicationSID:      "TR_guest",
+		room:                "guests",
+	}
+	pipeline := &fakeMixerPipeline{source: studio}
+	mixer := &mediaMixer{
+		config:                config{GuestRoom: "guests"},
+		running:               true,
+		pipeline:              pipeline,
+		selected:              studio,
+		broadcasted:           studio,
+		guestBroadcastSeconds: 4,
+		guestLookup: func(string) (*studioVideo, error) {
+			return guest, nil
+		},
+	}
+	mixer.videos.add(*studio)
+
+	if err := mixer.switchSource("guest-a"); err != nil {
+		t.Fatalf("switch source: %v", err)
+	}
+	time.Sleep(2 * time.Second)
+
+	pipeline.broadcastAudioErr = errors.New("reconcile failed")
+	err := mixer.switchSource("guest-a")
+	pipeline.broadcastAudioErr = nil
+	if err == nil {
+		t.Fatal("switch source succeeded with a failing reconcile")
+	}
+
+	waitForBroadcastedParticipant(t, mixer, "publisher-a", 3*time.Second)
+}
+
 func TestMediaMixerGuestDurationUpdateReschedulesTheTimeout(t *testing.T) {
 	studio := &studioVideo{participantIdentity: "publisher-a", publicationSID: "TR_a"}
 	guest := &studioVideo{
